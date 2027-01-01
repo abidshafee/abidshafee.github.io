@@ -1,0 +1,15 @@
+{
+  "name": "portfolio-regression-audit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "install-browser": "node install-browser.mjs",
+    "audit": "node portfolio-audit.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "chrome-launcher": "1.2.3",
+    "lighthouse": "13.9.1",
+    "playwright": "1.66.1"
+  }
+}

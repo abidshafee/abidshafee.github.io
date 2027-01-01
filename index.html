@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-WOfl/09xquFYw20l24TEobAbGYbYJTGvr/nfQbgt+1A='; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-WOfl/09xquFYw20l24TEobAbGYbYJTGvr/nfQbgt+1A='; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" content="#f8f7f3">
   <meta name="description" content="Community Hub Organizer and Yusraah founder in Kushtia, Bangladesh, with experience in IT infrastructure, MIS, data and design.">
   <meta name="robots" content="index, follow">
@@ -68,7 +68,7 @@
 
   <header class="site-header" id="siteHeader">
     <div class="wrap header-inner">
-      <a class="brand" href="#top" aria-label="Shafekul Abid, home">
+      <a class="brand" href="#top">
         <span class="brand-name">Abid Chowdhury</span>
         <span class="brand-note">Portfolio · Kushtia, BD</span>
       </a>
@@ -280,11 +280,11 @@
             </div>
           </div>
           <div class="slider-track tools-track" data-track tabindex="0" aria-label="Free tools. Scroll horizontally or use the arrow keys to browse.">
-            <article class="tool-card slide"><div class="tool-icon" aria-hidden="true">▧</div><span class="tool-type">Image utility</span><h3>Image Compressor</h3><p>Compress and convert common image formats.</p><span class="coming-soon">Coming soon</span></article>
-            <article class="tool-card slide"><div class="tool-icon" aria-hidden="true">⌗</div><span class="tool-type">Codes &amp; labels</span><h3>QR &amp; Barcode Generator</h3><p>Create QR codes and barcodes for everyday use.</p><span class="coming-soon">Coming soon</span></article>
-            <article class="tool-card slide"><div class="tool-icon" aria-hidden="true">▤</div><span class="tool-type">Documents</span><h3>PDF Tools</h3><p>Work with common PDF tasks in one place.</p><span class="coming-soon">Coming soon</span></article>
-            <article class="tool-card slide"><div class="tool-icon" aria-hidden="true">⤢</div><span class="tool-type">Image utility</span><h3>Image Resizer &amp; Cropper</h3><p>Resize, crop and prepare images to specific dimensions.</p><span class="coming-soon">Coming soon</span></article>
-            <article class="tool-card slide"><div class="tool-icon" aria-hidden="true">&lt;/&gt;</div><span class="tool-type">Text &amp; developer tools</span><h3>Text &amp; Developer Utilities</h3><p>Quick text-formatting and developer utilities.</p><span class="coming-soon">Coming soon</span></article>
+            <article class="tool-card slide"><div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.2-4.2 3 3L16 12l3 3M8 2v3M16 2v3"/></svg></div><span class="tool-type">Image utility</span><h3>Image Compressor</h3><p>Compress and convert common image formats.</p><span class="coming-soon">Coming soon</span></article>
+            <article class="tool-card slide"><div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M18 18h3v3h-3z"/></svg></div><span class="tool-type">Codes &amp; labels</span><h3>QR &amp; Barcode Generator</h3><p>Create QR codes and barcodes for everyday use.</p><span class="coming-soon">Coming soon</span></article>
+            <article class="tool-card slide"><div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 12h5M10 16h5"/></svg></div><span class="tool-type">Documents</span><h3>PDF Tools</h3><p>Work with common PDF tasks in one place.</p><span class="coming-soon">Coming soon</span></article>
+            <article class="tool-card slide"><div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14m-9-7 3-3 3 3"/></svg></div><span class="tool-type">Image utility</span><h3>Image Resizer &amp; Cropper</h3><p>Resize, crop and prepare images to specific dimensions.</p><span class="coming-soon">Coming soon</span></article>
+            <article class="tool-card slide"><div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4m8-8 4 4-4 4M14 4l-4 16"/></svg></div><span class="tool-type">Text &amp; developer tools</span><h3>Text &amp; Developer Utilities</h3><p>Quick text-formatting and developer utilities.</p><span class="coming-soon">Coming soon</span></article>
           </div>
           <div class="slider-dots" data-dots aria-label="Free tools carousel pages"></div>
         </div>
@@ -304,21 +304,25 @@
 
       <section class="section contact-section" id="contact" aria-labelledby="contactTitle">
         <div class="section-heading">
-          <div><p class="eyebrow">08 · Contact</p><h2 id="contactTitle">Let’s talk about work,<br>Yusraah, or a useful idea.</h2></div>
+          <div><p class="eyebrow">08 · Contact</p><h2 id="contactTitle">Get in touch</h2></div>
         </div>
         <div class="contact-card">
-          <p>Reach out by email or phone. You can also find me and my work through these profiles.</p>
+          <div class="contact-copy">
+            <h3>Let’s talk about work,<br>Yusraah, or a useful idea.</h3>
+            <p>Reach out by email or phone. You can also find me and my work through these profiles.</p>
+            <a class="button button-accent" href="mailto:abidshafee@gmail.com">Email me</a>
+          </div>
           <div class="contact-lines">
             <a href="mailto:abidshafee@gmail.com"><span>Email</span><strong>abidshafee@gmail.com</strong></a>
             <a href="tel:+8801738059333"><span>Phone</span><strong>+880 1738-059333</strong></a>
             <span><span>Based in</span><strong>Kushtia, Bangladesh</strong></span>
           </div>
           <ul class="social-links" aria-label="Social profiles">
-            <li><a href="https://github.com/abidshafee" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a></li>
-            <li><a href="https://www.linkedin.com/in/shafekul-abid-7a0bba36b/" target="_blank" rel="noopener noreferrer">LinkedIn <span aria-hidden="true">↗</span></a></li>
-            <li><a href="https://medium.com/@abidshafee" target="_blank" rel="noopener noreferrer">Medium <span aria-hidden="true">↗</span></a></li>
-            <li><a href="https://leetcode.com/Shafekul/" target="_blank" rel="noopener noreferrer">LeetCode <span aria-hidden="true">↗</span></a></li>
-            <li><a href="https://www.buymeacoffee.com/shafekulabid" target="_blank" rel="noopener noreferrer">Buy Me a Coffee <span aria-hidden="true">↗</span></a></li>
+            <li><a href="https://github.com/abidshafee" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 20.8c-3.4 1-3.4-1.7-4.8-2.1m9.6 3.4v-3.2c0-.9.1-1.5-.4-2.1 2.4-.3 4.9-1.2 4.9-5.2 0-1.1-.4-2-1.1-2.7.1-.3.5-1.3-.1-2.6 0 0-.9-.3-2.8 1.1a9.7 9.7 0 0 0-5.1 0C6.5 6 5.6 6.3 5.6 6.3c-.6 1.3-.2 2.3-.1 2.6-.7.7-1.1 1.6-1.1 2.7 0 4 2.5 4.9 4.9 5.2-.3.3-.5.8-.5 1.5v3.7"/></svg><span>GitHub</span></a></li>
+            <li><a href="https://www.linkedin.com/in/shafekul-abid-7a0bba36b/" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7.5 10v7m0-10v.01M11 17v-7m0 3a2 2 0 0 1 4 0v4"/></svg><span>LinkedIn</span></a></li>
+            <li><a href="https://medium.com/@abidshafee" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="6.5" cy="12" rx="4" ry="5.5"/><ellipse cx="15.5" cy="12" rx="2.2" ry="5.5"/><ellipse cx="21" cy="12" rx=".8" ry="5.5"/></svg><span>Medium</span></a></li>
+            <li><a href="https://leetcode.com/Shafekul/" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"/></svg><span>LeetCode</span></a></li>
+            <li><a href="https://www.buymeacoffee.com/shafekulabid" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h12v8a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zm12 2h2a2.5 2.5 0 0 1 0 5h-2M8 5c-1-1 1-1 0-2m4 2c-1-1 1-1 0-2"/></svg><span>Buy Me a Coffee</span></a></li>
           </ul>
         </div>
       </section>
@@ -328,14 +332,7 @@
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <div><a class="footer-brand" href="#top">Abid Chowdhury</a><p>Community development · IT · Design</p></div>
-      <nav aria-label="Footer navigation"><a href="#about">About</a><a href="#experience">Experience</a><a href="#projects">Projects</a><a href="#contact">Contact</a></nav>
-      <ul class="footer-social" aria-label="Social profiles">
-        <li><a href="https://github.com/abidshafee" target="_blank" rel="noopener noreferrer">GitHub</a></li>
-        <li><a href="https://www.linkedin.com/in/shafekul-abid-7a0bba36b/" target="_blank" rel="noopener noreferrer">LinkedIn</a></li>
-        <li><a href="https://medium.com/@abidshafee" target="_blank" rel="noopener noreferrer">Medium</a></li>
-        <li><a href="https://leetcode.com/Shafekul/" target="_blank" rel="noopener noreferrer">LeetCode</a></li>
-        <li><a href="https://www.buymeacoffee.com/shafekulabid" target="_blank" rel="noopener noreferrer">Buy Me a Coffee</a></li>
-      </ul>
+      <nav aria-label="Footer navigation"><a href="#about">About</a><a href="#experience">Experience</a><a href="#skills">Skills</a><a href="#projects">Projects</a><a href="#journal">Journal</a><a href="#tools">Free tools</a><a href="#education">Education</a><a href="#contact">Contact</a></nav>
     </div>
     <div class="wrap footer-base"><span>© Shafekul Abid Chowdhury</span><a href="#top">Back to top ↑</a></div>
   </footer>

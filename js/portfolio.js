@@ -46,7 +46,6 @@
     if (returnFocus) {
       menuToggle.focus();
     }
-    updateChatPosition();
   }
 
   function closeChat(returnFocus) {
@@ -56,7 +55,6 @@
     if (returnFocus) {
       chatToggle.focus();
     }
-    updateChatPosition();
   }
 
   menuToggle.addEventListener("click", function () {
@@ -104,7 +102,6 @@
     if (firstChannel) {
       firstChannel.focus();
     }
-    updateChatPosition();
   });
 
   document.getElementById("chatClose").addEventListener("click", function () {
@@ -128,7 +125,6 @@
     if (window.innerWidth > 900 && menuToggle.getAttribute("aria-expanded") === "true") {
       closeMenu(false);
     }
-    updateChatPosition();
   });
 
   var siteHeader = document.getElementById("siteHeader");
@@ -290,39 +286,4 @@
     }, 140);
   });
 
-  var chatObstacles = document.querySelectorAll("footer, .slider-controls");
-  function updateChatPosition() {
-    if (body.classList.contains("menu-open")) {
-      body.removeAttribute("data-chat-lift");
-      return;
-    }
-    var widgetRect = chatWidget.getBoundingClientRect();
-    var currentLift = (Number(body.getAttribute("data-chat-lift")) || 0) * 32;
-    var baseTop = widgetRect.top + currentLift;
-    var baseBottom = widgetRect.bottom + currentLift;
-    var needed = 0;
-    chatObstacles.forEach(function (obstacle) {
-      var rect = obstacle.getBoundingClientRect();
-      var intersects = rect.width > 0 && rect.height > 0 && widgetRect.left < rect.right && widgetRect.right > rect.left && baseTop < rect.bottom && baseBottom > rect.top;
-      if (intersects) {
-        needed = Math.max(needed, baseBottom - rect.top + 16);
-      }
-    });
-    var steps = Math.min(16, Math.max(0, Math.ceil(needed / 32)));
-    if (steps) {
-      body.setAttribute("data-chat-lift", String(steps));
-    } else {
-      body.removeAttribute("data-chat-lift");
-    }
-  }
-
-  document.addEventListener("scroll", updateChatPosition, { capture: true, passive: true });
-  window.addEventListener("resize", updateChatPosition, { passive: true });
-  if ("IntersectionObserver" in window) {
-    var obstructionObserver = new IntersectionObserver(updateChatPosition, { threshold: 0 });
-    chatObstacles.forEach(function (obstacle) {
-      obstructionObserver.observe(obstacle);
-    });
-  }
-  updateChatPosition();
 }());
