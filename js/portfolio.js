@@ -128,8 +128,13 @@
   });
 
   var siteHeader = document.getElementById("siteHeader");
+  var headerIsScrolled = siteHeader.classList.contains("is-scrolled");
   function updateHeader() {
-    siteHeader.classList.toggle("is-scrolled", window.scrollY > 12);
+    var shouldBeScrolled = window.scrollY > 12;
+    if (shouldBeScrolled !== headerIsScrolled) {
+      siteHeader.classList.toggle("is-scrolled", shouldBeScrolled);
+      headerIsScrolled = shouldBeScrolled;
+    }
   }
   window.addEventListener("scroll", updateHeader, { passive: true });
   updateHeader();
@@ -159,7 +164,9 @@
     var previous = slider.querySelector("[data-prev]");
     var next = slider.querySelector("[data-next]");
     var dots = slider.querySelector("[data-dots]");
+    var controls = slider.querySelector(".slider-controls");
     var framePending = false;
+    var positions = [];
 
     function visibleSlides() {
       return Array.prototype.filter.call(track.children, function (slide) {
@@ -167,37 +174,51 @@
       });
     }
 
-    function stepSize() {
-      var first = visibleSlides()[0];
-      var gap = parseFloat(window.getComputedStyle(track).columnGap) || 0;
-      return first ? first.getBoundingClientRect().width + gap : track.clientWidth;
-    }
-
     function maxScroll() {
       return Math.max(0, track.scrollWidth - track.clientWidth);
     }
 
-    function pageCount() {
+    function scrollPositions() {
       var max = maxScroll();
-      var step = stepSize();
-      return max <= 2 || step <= 0 ? 1 : Math.ceil(max / step) + 1;
+      var padding = parseFloat(window.getComputedStyle(track).scrollPaddingInlineStart) || 0;
+      var trackLeft = track.getBoundingClientRect().left + track.clientLeft;
+      var candidates = visibleSlides().map(function (slide) {
+        var offset = slide.getBoundingClientRect().left - trackLeft + track.scrollLeft - padding;
+        return Math.min(max, Math.max(0, offset));
+      }).sort(function (first, second) {
+        return first - second;
+      });
+      var unique = [];
+
+      candidates.forEach(function (position) {
+        if (!unique.length || position - unique[unique.length - 1] > 1) {
+          unique.push(position);
+        }
+      });
+      return unique.length ? unique : [0];
     }
 
     function currentPage() {
-      var step = stepSize();
-      return step <= 0 ? 0 : Math.min(pageCount() - 1, Math.max(0, Math.round(track.scrollLeft / step)));
+      var nearest = 0;
+      positions.forEach(function (position, index) {
+        if (Math.abs(track.scrollLeft - position) < Math.abs(track.scrollLeft - positions[nearest])) {
+          nearest = index;
+        }
+      });
+      return nearest;
     }
 
     function goTo(page) {
-      var step = stepSize();
-      var target = Math.min(maxScroll(), Math.max(0, page * step));
+      var target = positions[Math.min(positions.length - 1, Math.max(0, page))] || 0;
       track.scrollTo({ left: target, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     }
 
     function update() {
       var page = currentPage();
       Array.prototype.forEach.call(dots.children, function (dot, index) {
-        if (index === page) {
+        var isCurrent = index === page;
+        dot.classList.toggle("is-current", isCurrent);
+        if (isCurrent) {
           dot.setAttribute("aria-current", "true");
         } else {
           dot.removeAttribute("aria-current");
@@ -208,10 +229,13 @@
     }
 
     function buildDots() {
+      positions = scrollPositions();
       while (dots.firstChild) {
         dots.removeChild(dots.firstChild);
       }
-      var count = pageCount();
+      var count = positions.length;
+      dots.hidden = count <= 1;
+      controls.hidden = count <= 1;
       for (var index = 0; index < count; index += 1) {
         (function (page) {
           var dot = document.createElement("button");
