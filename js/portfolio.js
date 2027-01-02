@@ -168,6 +168,7 @@
     var controls = slider.querySelector(".slider-controls");
     var framePending = false;
     var positions = [];
+    var activeAnimation = null;
     var timerId = null;
     var timerMode = "";
     var timerDue = 0;
@@ -218,12 +219,96 @@
       return nearest;
     }
 
+    function cancelAnimation() {
+      if (!activeAnimation) {
+        return;
+      }
+      window.cancelAnimationFrame(activeAnimation.frameId);
+      track.style.scrollSnapType = activeAnimation.scrollSnapType;
+      track.style.opacity = activeAnimation.opacity;
+      activeAnimation = null;
+      update();
+      reconcileAutoplay();
+    }
+
+    function animateTo(target, fadeLoop) {
+      cancelAnimation();
+      clearAutoplayTimer();
+      var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reducedMotion || Math.abs(target - track.scrollLeft) < 1) {
+        track.scrollLeft = target;
+        update();
+        reconcileAutoplay();
+        return;
+      }
+
+      var animation = {
+        frameId: 0,
+        startedAt: null,
+        from: track.scrollLeft,
+        target: target,
+        duration: fadeLoop ? 400 : 700,
+        fadeLoop: fadeLoop,
+        jumped: false,
+        scrollSnapType: track.style.scrollSnapType,
+        opacity: track.style.opacity,
+      };
+      activeAnimation = animation;
+      track.style.scrollSnapType = "none";
+      if (fadeLoop) {
+        track.style.opacity = "1";
+      }
+
+      function finish() {
+        track.scrollLeft = animation.target;
+        track.style.scrollSnapType = animation.scrollSnapType;
+        track.style.opacity = animation.opacity;
+        activeAnimation = null;
+        update();
+        reconcileAutoplay();
+      }
+
+      function step(timestamp) {
+        if (activeAnimation !== animation) {
+          return;
+        }
+        if (animation.startedAt === null) {
+          animation.startedAt = timestamp;
+        }
+        var progress = Math.min(1, (timestamp - animation.startedAt) / animation.duration);
+        if (animation.fadeLoop) {
+          if (progress < 0.5) {
+            track.style.opacity = String(1 - progress * 2);
+          } else {
+            if (!animation.jumped) {
+              track.scrollLeft = animation.target;
+              animation.jumped = true;
+              update();
+            }
+            track.style.opacity = String(Math.min(1, (progress - 0.5) * 2));
+          }
+        } else {
+          var eased = progress < 0.5
+            ? 4 * Math.pow(progress, 3)
+            : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+          track.scrollLeft = animation.from + (animation.target - animation.from) * eased;
+        }
+
+        if (progress >= 1) {
+          finish();
+        } else {
+          animation.frameId = window.requestAnimationFrame(step);
+        }
+      }
+
+      animation.frameId = window.requestAnimationFrame(step);
+    }
+
     function goTo(page, automatic) {
-      var target = positions[Math.min(positions.length - 1, Math.max(0, page))] || 0;
-      track.scrollTo({
-        left: target,
-        behavior: automatic || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
-      });
+      var current = currentPage();
+      var targetPage = Math.min(positions.length - 1, Math.max(0, page));
+      var target = positions[targetPage] || 0;
+      animateTo(target, automatic && current === positions.length - 1 && targetPage === 0);
     }
 
     function update() {
@@ -252,7 +337,7 @@
 
     function canAutoplay() {
       return autoplayRequested && sliderInView && document.visibilityState === "visible" &&
-        !hovered && !focused && !interacting && positions.length > 1;
+        !hovered && !focused && !interacting && !activeAnimation && positions.length > 1;
     }
 
     function scheduleTimer(mode, due) {
@@ -272,6 +357,7 @@
         }
         if (canAutoplay() && Date.now() >= cooldownUntil) {
           goTo((currentPage() + 1) % positions.length, true);
+          return;
         }
         reconcileAutoplay();
       }, Math.max(0, due - Date.now()));
@@ -308,6 +394,9 @@
     }
 
     function buildDots() {
+      if (activeAnimation) {
+        cancelAnimation();
+      }
       positions = scrollPositions();
       while (dots.firstChild) {
         dots.removeChild(dots.firstChild);
@@ -346,6 +435,7 @@
       updateAutoplayControl();
       reconcileAutoplay();
     });
+    slider.addEventListener("click", cancelAnimation, true);
     slider.addEventListener("mouseenter", function () {
       hovered = true;
       reconcileAutoplay();
@@ -366,8 +456,14 @@
     });
     track.addEventListener("pointerdown", function () {
       interacting = true;
+      cancelAnimation();
       reconcileAutoplay();
     }, { passive: true });
+    track.addEventListener("dragstart", function () {
+      interacting = true;
+      cancelAnimation();
+      reconcileAutoplay();
+    });
     function endPointerInteraction() {
       if (interacting) {
         interacting = false;
@@ -376,13 +472,18 @@
     }
     window.addEventListener("pointerup", endPointerInteraction, { passive: true });
     window.addEventListener("pointercancel", endPointerInteraction, { passive: true });
+    window.addEventListener("dragend", endPointerInteraction);
     track.addEventListener("touchstart", function () {
       interacting = true;
+      cancelAnimation();
       reconcileAutoplay();
     }, { passive: true });
     window.addEventListener("touchend", endPointerInteraction, { passive: true });
     window.addEventListener("touchcancel", endPointerInteraction, { passive: true });
-    track.addEventListener("wheel", recordManualUse, { passive: true });
+    track.addEventListener("wheel", function () {
+      cancelAnimation();
+      recordManualUse();
+    }, { passive: true });
     track.addEventListener("scroll", function () {
       if (!framePending) {
         framePending = true;
@@ -439,7 +540,9 @@
     return {
       refresh: buildDots,
       reset: function () {
-        track.scrollTo({ left: 0, behavior: "auto" });
+        cancelAnimation();
+        clearAutoplayTimer();
+        track.scrollLeft = 0;
         buildDots();
       }
     };

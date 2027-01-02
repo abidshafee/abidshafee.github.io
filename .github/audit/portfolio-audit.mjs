@@ -92,6 +92,10 @@ try {
   await page.waitForFunction(() => document.querySelector("#siteHeader").classList.contains("is-scrolled"));
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.waitForFunction(() => !document.querySelector("#siteHeader").classList.contains("is-scrolled"));
+  await page.locator("#projects .art-seal").scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('img[src="images/yusraah-icon.svg"]'))
+    .every((image) => image.complete && image.naturalWidth > 0));
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
 
   for (const width of widths) {
     await page.setViewportSize({ width, height: 844 });
@@ -101,7 +105,7 @@ try {
       await page.waitForFunction(() => {
         const card = document.querySelector("#toolsSlider .tool-card-link");
         return card && getComputedStyle(card).color === getComputedStyle(card.querySelector("h3")).color;
-      }, null, { timeout: 1000 });
+      }, null, { timeout: 3000 });
       await page.waitForFunction(() => {
         const tracks = Array.from(document.querySelectorAll(".slider-track"));
         return tracks.length === 2 && tracks.every((track) => {
@@ -160,6 +164,8 @@ try {
               markBorderColor: mark.borderTopColor,
               markBorderWidth: parseFloat(mark.borderTopWidth),
               markShadow: mark.boxShadow,
+              buttonOutlineStyle: style.outlineStyle,
+              markOutlineStyle: mark.outlineStyle,
               active: button.getAttribute("aria-current") === "true",
             };
           });
@@ -216,6 +222,19 @@ try {
         const toolDots = document.querySelector('#toolsSlider .slider-dot:not([aria-current="true"])') ||
           document.querySelector("#toolsSlider .slider-dot");
         const activeToolDot = document.querySelector('#toolsSlider .slider-dot[aria-current="true"]');
+        const brandImages = Array.from(document.querySelectorAll('img[src="images/yusraah-icon.svg"]')).map((image) => {
+          const rect = image.getBoundingClientRect();
+          return {
+            width: image.getAttribute("width"),
+            height: image.getAttribute("height"),
+            naturalWidth: image.naturalWidth,
+            naturalHeight: image.naturalHeight,
+            objectFit: getComputedStyle(image).objectFit,
+            alt: image.getAttribute("alt"),
+            box: [rect.width, rect.height],
+          };
+        });
+        const remainingLogoLetters = document.querySelectorAll(".founder-mark:not(img), .art-seal:not(img)").length;
         const textTargets = Array.from(document.querySelectorAll(
           ".hero h1, .section-heading h2, .contact-copy h2, .contact-copy p, .contact-lines strong, .journal-body h3, .journal-body p, .tool-card h3, .tool-card p, .footer-inner nav a",
         ));
@@ -225,6 +244,9 @@ try {
           documentWidth: root.scrollWidth,
           clientWidth: root.clientWidth,
           tracks,
+          brandImages,
+          remainingLogoLetters,
+          founderMarkBackground: getComputedStyle(document.querySelector(".founder-mark")).backgroundColor,
           contactColumns: getComputedStyle(contact).gridTemplateColumns.split(" ").length,
           statCount: statBoxes.length,
           statBoxes,
@@ -245,7 +267,7 @@ try {
           toolCardHeadingColor: getComputedStyle(toolCard.querySelector("h3")).color,
           toolPanelBackground: getComputedStyle(toolPanel).backgroundColor,
           inactiveToolDotBackground: getComputedStyle(toolDots, "::before").backgroundColor,
-          inactiveToolDotBorder: getComputedStyle(toolDots, "::before").borderColor,
+          inactiveToolDotBorderWidth: getComputedStyle(toolDots, "::before").borderWidth,
           activeToolDotBackground: getComputedStyle(activeToolDot, "::before").backgroundColor,
           clippedText: textTargets
             .filter((element) => element.scrollWidth > element.clientWidth + 1)
@@ -254,10 +276,19 @@ try {
       }, theme);
 
       assert.ok(result.documentWidth <= result.clientWidth, `Page overflow at ${width}px (${theme})`);
+      assert.equal(result.brandImages.length, 2, `Both Yusraah logo stand-ins must use the SVG at ${width}px (${theme})`);
+      assert.equal(result.remainingLogoLetters, 0, `A plain Y logo stand-in remains at ${width}px (${theme})`);
+      assert.ok(result.brandImages.every((image) =>
+        image.naturalWidth > 0 && image.naturalHeight > 0 &&
+        image.width === String(image.box[0]) && image.height === String(image.box[1]) &&
+        image.objectFit === "contain" && image.alt === "" &&
+        Math.abs(image.naturalWidth / image.naturalHeight - 512 / 736) < 0.01,
+      ), `Yusraah SVG must load at its natural aspect ratio with explicit dimensions at ${width}px (${theme}): ${JSON.stringify(result.brandImages)}`);
+      assert.notEqual(result.founderMarkBackground, "rgb(83, 107, 93)", `Hero icon background must not blend into the SVG ink at ${width}px (${theme})`);
       assert.equal(result.toolCardColor, result.toolCardHeadingColor, `Tool-card link text should use the card theme at ${width}px (${theme})`);
       assert.notEqual(result.toolCardBackground, result.toolPanelBackground, `Tool cards should be distinct from the dark panel at ${width}px (${theme})`);
       assert.notEqual(result.inactiveToolDotBackground, result.activeToolDotBackground, `Active tool dots should use the accent color at ${width}px (${theme})`);
-      assert.ok(contrastRatio(result.inactiveToolDotBorder, result.toolPanelBackground) >= 3, `Inactive tool-dot outlines need 3:1 contrast at ${width}px (${theme})`);
+      assert.equal(result.inactiveToolDotBorderWidth, "0px", `Inactive tool dots must not show a border at ${width}px (${theme})`);
       assert.ok(contrastRatio(result.activeToolDotBackground, result.toolPanelBackground) >= 3, `Active tool dots need 3:1 contrast at ${width}px (${theme})`);
       if (theme === "light") {
         toolThemeColors.set(width, { background: result.toolCardBackground, color: result.toolCardColor });
@@ -282,13 +313,11 @@ try {
           dot.padding === "0px" && dot.borderWidth === "0px" &&
           dot.background === "rgba(0, 0, 0, 0)" && dot.shadow === "none" &&
           dot.flex === "0 0 auto" && dot.mark[0] === (dot.active ? 18 : 6) &&
-          dot.mark[1] === 6 && dot.markShadow === "none",
+          dot.mark[1] === 6 && dot.markBorderWidth === 0 && dot.markShadow === "none" &&
+          dot.buttonOutlineStyle === "none" && dot.markOutlineStyle === "none",
         ), `${track.id} dot button/mark dimensions differ from the specification: ${JSON.stringify(track.dotMeasurements)}`);
         assert.equal(track.dotGap, "0px", `${track.id} dot buttons must have no gap`);
         assert.ok(track.visibleMarkGaps.every((gap) => gap === 8), `${track.id} visible dots should have an 8px gap`);
-        assert.ok(track.dotMeasurements.every((dot) =>
-          dot.markBorderWidth === 1 && contrastRatio(dot.markBorderColor, track.dotBackground) >= 3,
-        ), `${track.id} dot outlines need at least 3:1 UI contrast`);
         assert.deepEqual(track.controls.map((control) => [control.width, control.height, control.hidden]),
           [[44, 44, false], [44, 44, false], [44, 44, false]],
           `${track.id} arrows and pause/play control must remain visible 44px targets`);
@@ -299,6 +328,37 @@ try {
             assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `${track.id} dot hit areas overlap`);
           }
         }
+      }
+      for (const sliderId of ["journalSlider", "toolsSlider"]) {
+        const dot = page.locator(`#${sliderId} .slider-dot:not([aria-current="true"])`).first();
+        await dot.hover();
+        const hoverStyle = await dot.evaluate((button) => {
+          const mark = getComputedStyle(button, "::before");
+          const style = getComputedStyle(button);
+          return {
+            borderWidth: parseFloat(mark.borderTopWidth) || 0,
+            markOutline: mark.outlineStyle || "none",
+            markShadow: mark.boxShadow || "none",
+            buttonOutline: style.outlineStyle || "none",
+            buttonShadow: style.boxShadow || "none",
+          };
+        });
+        assert.deepEqual(hoverStyle, {
+          borderWidth: 0, markOutline: "none", markShadow: "none", buttonOutline: "none", buttonShadow: "none",
+        }, `${sliderId} hovered dot must have no border, outline, or shadow at ${width}px (${theme})`);
+        await dot.click();
+        const clickStyle = await dot.evaluate((button) => {
+          const mark = getComputedStyle(button, "::before");
+          const style = getComputedStyle(button);
+          return {
+            borderWidth: parseFloat(mark.borderTopWidth) || 0,
+            markOutline: mark.outlineStyle || "none",
+            markShadow: mark.boxShadow || "none",
+            buttonOutline: style.outlineStyle || "none",
+            buttonShadow: style.boxShadow || "none",
+          };
+        });
+        assert.deepEqual(clickStyle, hoverStyle, `${sliderId} mouse-clicked dot must have no decorative outline at ${width}px (${theme})`);
       }
       assert.equal(result.contactColumns, width > 900 ? 2 : 1, `Contact layout columns at ${width}px`);
       assert.equal(result.statCount, 3, "The stats strip must contain three tiles");
@@ -327,6 +387,9 @@ try {
         theme,
         documentWidth: result.documentWidth,
         clientWidth: result.clientWidth,
+        brandImages: result.brandImages,
+        remainingLogoLetters: result.remainingLogoLetters,
+        founderMarkBackground: result.founderMarkBackground,
         footerTextCenterDelta: result.footerTextCenterDelta,
         toolCardColors: {
           background: result.toolCardBackground,
@@ -480,6 +543,7 @@ try {
       h1s: Array.from(document.querySelectorAll("h1"), (heading) => heading.textContent.replace(/\s+/g, " ").trim()),
       headingLevels: Array.from(document.querySelectorAll("h1, h2, h3, h4, h5, h6"), (heading) => Number(heading.tagName.slice(1))),
       images: Array.from(document.images, (image) => ({
+        className: image.className,
         alt: image.getAttribute("alt"),
         width: image.getAttribute("width"),
         height: image.getAttribute("height"),
@@ -551,9 +615,13 @@ try {
   assert.deepEqual(structure.h1s, ["Md. Shafekul Abid Chowdhury"], "The page must have one full-name h1");
   assert.ok(structure.headingLevels.every((level, index, levels) => index === 0 || level <= levels[index - 1] + 1), "Heading levels must not skip");
   assert.ok(structure.images.every((image) => image.alt !== null && image.width && image.height), "Every image needs alt text and explicit dimensions");
-  assert.equal(structure.images[0].fetchPriority, "high", "The hero portrait must load with high priority");
-  assert.equal(structure.images[0].loading, "eager", "The hero portrait must not be lazy-loaded");
-  assert.ok(structure.images.slice(1).every((image) => image.loading === "lazy"), "Below-fold images must lazy-load");
+  const heroPortrait = structure.images.find((image) => image.alt === "Portrait of Md. Shafekul Abid Chowdhury");
+  assert.ok(heroPortrait, "The hero portrait must be present");
+  assert.equal(heroPortrait.fetchPriority, "high", "The hero portrait must load with high priority");
+  assert.equal(heroPortrait.loading, "eager", "The hero portrait must not be lazy-loaded");
+  assert.ok(structure.images
+    .filter((image) => image !== heroPortrait && image.className !== "founder-mark")
+    .every((image) => image.loading === "lazy"), "Below-fold images must lazy-load");
   assert.equal(structure.journalCardsLinked, 0, "Unpublished journal cards must not link to article placeholders");
   assert.ok(structure.journalCards.every((card) => card.tag !== "A" && card.links === 0), "Unpublished journal cards must remain non-links");
   assert.equal(structure.jsonLd.length, 1, "Use exactly one JSON-LD block");
@@ -617,7 +685,8 @@ try {
       unnamedLinks: Array.from(document.querySelectorAll("a"), (link) =>
         link.getAttribute("aria-label") || link.innerText.trim() || link.querySelector("img")?.alt || "",
       ).filter((label) => !label),
-      decorativeY: document.querySelector(".founder-mark")?.getAttribute("aria-hidden"),
+      decorativeLogoAlt: document.querySelector(".founder-mark")?.getAttribute("alt"),
+      projectLogoParentHidden: document.querySelector(".art-seal")?.closest(".yusraah-art").getAttribute("aria-hidden"),
       decorativeJournalArt: Array.from(document.querySelectorAll(".journal-art"), (art) => art.getAttribute("aria-hidden")),
     };
   });
@@ -633,7 +702,8 @@ try {
     { source: "apple-touch-icon.png", width: 180, height: 180 },
   ]);
   assert.deepEqual(siteFiles.unnamedLinks, [], "Every link must have descriptive accessible text");
-  assert.equal(siteFiles.decorativeY, "true", "The decorative Y must be hidden from assistive technology");
+  assert.equal(siteFiles.decorativeLogoAlt, "", "Decorative Yusraah logo image must have empty alt text");
+  assert.equal(siteFiles.projectLogoParentHidden, "true", "The project-card artwork must remain decorative");
   assert.ok(siteFiles.decorativeJournalArt.every((value) => value === "true"), "Journal art should be decorative");
   assert.ok(structure.icons.some((icon) => icon.rel === "icon" && icon.href === "favicon.svg" && icon.type === "image/svg+xml"));
   assert.ok(structure.icons.some((icon) => icon.rel === "icon" && icon.href === "favicon-48.png" && icon.sizes === "48x48"));
@@ -737,7 +807,25 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('#journalSlider .slider-dot[aria-current="true"]').length === 1 &&
     document.querySelector('#journalSlider .slider-dot[aria-current="true"]')?.getAttribute("aria-label") !== "Go to carousel position 1 of " + document.querySelectorAll("#journalSlider .slider-dot").length);
   assert.ok(await journalTrack.evaluate((track) => track.scrollLeft > 0), "Horizontal trackpad/wheel input did not scroll");
-  await journalTrack.evaluate((track) => track.scrollTo({ left: track.scrollWidth, behavior: "instant" }));
+  await journalTrack.evaluate((track) => new Promise((resolve) => {
+    var previousLeft = track.scrollLeft;
+    var stableFrames = 0;
+    function waitForNativeScroll() {
+      if (Math.abs(track.scrollLeft - previousLeft) < 0.5) {
+        stableFrames += 1;
+      } else {
+        stableFrames = 0;
+      }
+      previousLeft = track.scrollLeft;
+      if (stableFrames >= 4) {
+        resolve();
+      } else {
+        requestAnimationFrame(waitForNativeScroll);
+      }
+    }
+    requestAnimationFrame(waitForNativeScroll);
+  }));
+  await journalTrack.evaluate((track) => { track.scrollLeft = track.scrollWidth - track.clientWidth; });
   await page.waitForFunction(() => {
     const buttons = Array.from(document.querySelectorAll("#journalSlider .slider-dot"));
     return buttons.length > 0 && buttons[buttons.length - 1].getAttribute("aria-current") === "true";
@@ -751,21 +839,67 @@ try {
       document.body.focus();
     }, theme);
     const seen = new Set();
+    let focusedDots = 0;
     for (let step = 0; step < 100; step += 1) {
       await page.keyboard.press("Tab");
       const state = await page.evaluate(() => {
         const element = document.activeElement;
         const controls = Array.from(document.querySelectorAll("a[href], button, [tabindex]:not([tabindex='-1'])"));
         const style = getComputedStyle(element);
-        return { index: controls.indexOf(element), outlineStyle: style.outlineStyle, outlineWidth: parseFloat(style.outlineWidth) };
+        return {
+          index: controls.indexOf(element),
+          isDot: element.matches(".slider-dot"),
+          outlineStyle: style.outlineStyle,
+          outlineWidth: parseFloat(style.outlineWidth),
+        };
       });
       if (state.index < 0 || seen.has(state.index)) break;
       seen.add(state.index);
       assert.ok(state.outlineStyle !== "none" && state.outlineWidth >= 2, `Focus indicator missing at control ${state.index} (${theme})`);
+      if (state.isDot) focusedDots += 1;
     }
     assert.ok(seen.size > 0, `No keyboard-focusable controls found in ${theme} theme`);
-    focusResults.push({ theme, controlsChecked: seen.size });
+    assert.ok(focusedDots > 0, `Slider dots need a keyboard-visible focus ring in ${theme} theme`);
+    focusResults.push({ theme, controlsChecked: seen.size, focusedDots });
   }
+
+  const touchDotPage = await browser.newPage({
+    viewport: { width: 360, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  touchDotPage.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  touchDotPage.on("pageerror", (error) => consoleErrors.push(error.message));
+  await touchDotPage.emulateMedia({ reducedMotion: "reduce" });
+  await touchDotPage.goto(target, { waitUntil: "networkidle" });
+  for (const width of [360, 768, 1440]) {
+    await touchDotPage.setViewportSize({ width, height: 844 });
+    for (const theme of ["light", "dark"]) {
+      await touchDotPage.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+      await touchDotPage.waitForTimeout(200);
+      for (const sliderId of ["journalSlider", "toolsSlider"]) {
+        const dot = touchDotPage.locator(`#${sliderId} .slider-dot:not([aria-current="true"])`).nth(0);
+        await dot.tap();
+        const style = await dot.evaluate((button) => {
+          const mark = getComputedStyle(button, "::before");
+          const buttonStyle = getComputedStyle(button);
+          return {
+            borderWidth: parseFloat(mark.borderTopWidth) || 0,
+            markOutline: mark.outlineStyle || "none",
+            markShadow: mark.boxShadow || "none",
+            buttonOutline: buttonStyle.outlineStyle || "none",
+            buttonShadow: buttonStyle.boxShadow || "none",
+          };
+        });
+        assert.deepEqual(style, {
+          borderWidth: 0, markOutline: "none", markShadow: "none", buttonOutline: "none", buttonShadow: "none",
+        }, `${sliderId} touch-clicked dot must have no decorative outline at ${width}px (${theme})`);
+      }
+    }
+  }
+  await touchDotPage.close();
 
   const chatMotionResults = [];
   for (const width of widths) {
@@ -830,6 +964,176 @@ try {
     }
   }
 
+  const slideMotionResults = [];
+  const motionPage = await browser.newPage({ viewport: { width: 360, height: 844 } });
+  motionPage.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  motionPage.on("pageerror", (error) => consoleErrors.push(error.message));
+  motionPage.on("requestfailed", (request) => failedRequests.push(request.url()));
+  motionPage.on("response", (response) => {
+    if (new URL(response.url()).origin === localOrigin && response.status() >= 400) {
+      failedRequests.push(`${response.status()} ${response.url()}`);
+    }
+  });
+  await motionPage.emulateMedia({ reducedMotion: "no-preference" });
+  await motionPage.goto(target, { waitUntil: "networkidle" });
+  async function waitForMotionPosition(id, index) {
+    await motionPage.waitForFunction(({ sliderId, pageIndex }) => {
+      const slider = document.getElementById(sliderId);
+      const track = slider.querySelector("[data-track]");
+      const dots = Array.from(slider.querySelectorAll(".slider-dot"));
+      return dots.findIndex((dot) => dot.getAttribute("aria-current") === "true") === pageIndex &&
+        getComputedStyle(track).scrollSnapType !== "none" && track.style.opacity === "";
+    }, { sliderId: id, pageIndex: index });
+  }
+  async function resetMotionTrack(id) {
+    await motionPage.locator(`#${id} [data-track]`).evaluate((track) => track.scrollTo({ left: 0, behavior: "instant" }));
+    await motionPage.waitForFunction((sliderId) =>
+      document.querySelector(`#${sliderId} .slider-dot[aria-current="true"]`)?.getAttribute("aria-label") ===
+        `Go to carousel position 1 of ${document.querySelectorAll(`#${sliderId} .slider-dot`).length}`,
+    id);
+  }
+  for (const width of [360, 768, 1440]) {
+    await motionPage.setViewportSize({ width, height: 844 });
+    for (const theme of ["light", "dark"]) {
+      await motionPage.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+      await motionPage.waitForTimeout(180);
+      for (const id of ["journalSlider", "toolsSlider"]) {
+        await motionPage.evaluate((sliderId) => {
+          const rect = document.getElementById(sliderId).getBoundingClientRect();
+          window.scrollTo({ top: window.scrollY + rect.top + rect.height / 2 - innerHeight / 2, behavior: "instant" });
+        }, id);
+        const autoplay = motionPage.locator(`#${id} [data-autoplay-toggle]`);
+        if (await autoplay.getAttribute("aria-pressed") === "true") {
+          await autoplay.evaluate((button) => button.click());
+        }
+        await motionPage.mouse.move(1, 1);
+        await resetMotionTrack(id);
+        const track = motionPage.locator(`#${id} [data-track]`);
+        await track.evaluate((element) => {
+          element.__motionSamples = [];
+          function sample(time) {
+            const snap = getComputedStyle(element).scrollSnapType;
+            if (snap === "none" || element.__motionSamples.length > 0) {
+              element.__motionSamples.push({ time, left: element.scrollLeft, snap });
+            }
+            if (element.__motionSamples.length === 0 || snap === "none") {
+              requestAnimationFrame(sample);
+            }
+          }
+          requestAnimationFrame(sample);
+        });
+        const pageScrollBefore = await motionPage.evaluate(() => window.scrollY);
+        await motionPage.locator(`#${id} [data-next]`).evaluate((button) => button.click());
+        await motionPage.waitForFunction((sliderId) =>
+          getComputedStyle(document.querySelector(`#${sliderId} [data-track]`)).scrollSnapType === "none",
+        id);
+        await waitForMotionPosition(id, 1);
+        const motion = await track.evaluate((element) => {
+          const samples = element.__motionSamples;
+          const changes = samples.slice(1).map((sample, index) => sample.left - samples[index].left);
+          return {
+            samples: samples.length,
+            duration: samples.length > 1 ? samples[samples.length - 1].time - samples[0].time : 0,
+            direction: Math.sign(samples[samples.length - 1].left - samples[0].left),
+            singleDirection: changes.every((change) => change >= -0.5),
+            maxStep: Math.max(0, ...changes.map(Math.abs)),
+            finalStep: changes.length ? Math.abs(changes[changes.length - 1]) : Infinity,
+            finalLeft: element.scrollLeft,
+            expectedLeft: (() => {
+              const maxScroll = Math.max(0, element.scrollWidth - element.clientWidth);
+              const padding = parseFloat(getComputedStyle(element).scrollPaddingInlineStart) || 0;
+              const trackLeft = element.getBoundingClientRect().left + element.clientLeft;
+              const slide = Array.from(element.children).filter((child) => !child.hidden)[1];
+              return Math.min(maxScroll, Math.max(0,
+                slide.getBoundingClientRect().left - trackLeft + element.scrollLeft - padding,
+              ));
+            })(),
+            scrollSnapType: getComputedStyle(element).scrollSnapType,
+          };
+        });
+        assert.ok(motion.samples >= 15, `${id} needs many intermediate scroll samples at ${width}px (${theme}): ${motion.samples}`);
+        assert.ok(motion.duration >= 600 && motion.duration <= 850, `${id} slide should take about 700ms at ${width}px (${theme}): ${motion.duration}ms`);
+        assert.equal(motion.direction, 1, `${id} slide should move in one forward direction at ${width}px (${theme})`);
+        assert.ok(motion.singleDirection, `${id} slide reversed direction at ${width}px (${theme})`);
+        assert.ok(motion.finalStep <= 2, `${id} jumped when restoring scroll snap at ${width}px (${theme}): ${motion.finalStep}px`);
+        assert.ok(Math.abs(motion.finalLeft - motion.expectedLeft) <= 1, `${id} did not land exactly on its snap position at ${width}px (${theme})`);
+        assert.notEqual(motion.scrollSnapType, "none", `${id} must restore scroll snap when a slide ends at ${width}px (${theme})`);
+        assert.equal(await motionPage.evaluate(() => window.scrollY), pageScrollBefore, `${id} slide moved the page at ${width}px (${theme})`);
+
+        const cancellationResults = [];
+        for (const input of ["click", "touch", "wheel", "drag"]) {
+          await resetMotionTrack(id);
+          await motionPage.locator(`#${id} [data-next]`).evaluate((button) => button.click());
+          await motionPage.waitForFunction((sliderId) =>
+            getComputedStyle(document.querySelector(`#${sliderId} [data-track]`)).scrollSnapType === "none",
+          id);
+          const interruptedAt = await track.evaluate((element, kind) => new Promise((resolve) => {
+            requestAnimationFrame(() => {
+              const maxScroll = Math.max(0, element.scrollWidth - element.clientWidth);
+              const padding = parseFloat(getComputedStyle(element).scrollPaddingInlineStart) || 0;
+              const trackLeft = element.getBoundingClientRect().left + element.clientLeft;
+              const positions = Array.from(element.children).filter((child) => !child.hidden)
+                .map((slide) => Math.min(maxScroll, Math.max(0,
+                  slide.getBoundingClientRect().left - trackLeft + element.scrollLeft - padding,
+                )));
+              const state = {
+                left: element.scrollLeft,
+                width: element.clientWidth,
+                nearest: positions.reduce((closest, position) =>
+                  Math.abs(position - element.scrollLeft) < Math.abs(closest - element.scrollLeft) ? position : closest, positions[0]),
+              };
+              if (kind === "click") {
+                element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+              } else if (kind === "touch") {
+                element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 7, pointerType: "touch" }));
+                window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 7, pointerType: "touch" }));
+              } else if (kind === "wheel") {
+                element.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 20 }));
+              } else {
+                element.dispatchEvent(new Event("dragstart", { bubbles: true, cancelable: true }));
+                window.dispatchEvent(new Event("dragend"));
+              }
+              resolve(state);
+            });
+          }), input);
+          assert.ok(interruptedAt.left >= 0 && interruptedAt.left < interruptedAt.width / 2, `${id} input must interrupt a slide before it reaches the next snap point: ${interruptedAt.left}px of ${interruptedAt.width}px`);
+          const snapAfterInput = await track.evaluate((element) => getComputedStyle(element).scrollSnapType);
+          assert.notEqual(snapAfterInput, "none", `${id} animation did not cancel immediately on ${input} at ${width}px (${theme})`);
+          await track.evaluate((element) => {
+            element.__stableLeft = element.scrollLeft;
+            element.__stableFrames = 0;
+          });
+          await motionPage.waitForFunction((sliderId) => {
+            const element = document.querySelector(`#${sliderId} [data-track]`);
+            if (Math.abs(element.scrollLeft - element.__stableLeft) < 0.5) {
+              element.__stableFrames += 1;
+            } else {
+              element.__stableFrames = 0;
+            }
+            element.__stableLeft = element.scrollLeft;
+            return element.__stableFrames >= 4;
+          }, id, { polling: "raf", timeout: 3000 });
+          const afterInput = await track.evaluate((element) => element.scrollLeft);
+          assert.ok(Math.abs(afterInput - interruptedAt.nearest) <= 5, `${id} did not settle at the nearest snap point after ${input} cancelled it at ${width}px (${theme}): ${interruptedAt.left} -> ${afterInput}`);
+          cancellationResults.push(input);
+        }
+
+        await resetMotionTrack(id);
+        await motionPage.locator(`#${id} [data-next]`).evaluate((button) => button.click());
+        await motionPage.waitForFunction((sliderId) =>
+          document.querySelector(`#${sliderId} .slider-dot[aria-current="true"]`)?.getAttribute("aria-label") ===
+            `Go to carousel position 2 of ${document.querySelectorAll(`#${sliderId} .slider-dot`).length}`,
+        id);
+        await motionPage.locator(`#${id} [data-next]`).evaluate((button) => button.click());
+        await waitForMotionPosition(id, 2);
+        slideMotionResults.push({ slider: id, width, theme, samples: motion.samples, duration: motion.duration, maxStep: motion.maxStep, cancellations: cancellationResults, repeatedClickPosition: 2 });
+      }
+    }
+  }
+  await motionPage.close();
+
   const autoplayPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
   autoplayPage.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text());
@@ -887,6 +1191,15 @@ try {
       dots.findIndex((dot) => dot.getAttribute("aria-current") === "true"),
     );
   }
+  async function waitForPosition(id, pageIndex) {
+    await autoplayPage.waitForFunction(({ sliderId, index }) => {
+      const slider = document.getElementById(sliderId);
+      const track = slider.querySelector("[data-track]");
+      const dots = Array.from(slider.querySelectorAll(".slider-dot"));
+      return dots.findIndex((dot) => dot.getAttribute("aria-current") === "true") === index &&
+        getComputedStyle(track).scrollSnapType !== "none" && track.style.opacity === "";
+    }, { sliderId: id, index: pageIndex });
+  }
   async function waitForTimer(delay) {
     await autoplayPage.waitForFunction((expectedDelay) =>
       window.__fakeClock.pending().some((timer) => timer.remaining === expectedDelay),
@@ -908,24 +1221,60 @@ try {
     assert.equal(await currentSliderIndex(id), 0, `${id} advanced before its interval elapsed`);
     await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), 1);
     await autoplayPage.waitForFunction((sliderId) =>
-      document.querySelector(`#${sliderId} .slider-dot[aria-current="true"]`)?.getAttribute("aria-label") ===
-        `Go to carousel position 2 of ${document.querySelectorAll(`#${sliderId} .slider-dot`).length}`,
+      getComputedStyle(document.querySelector(`#${sliderId} [data-track]`)).scrollSnapType === "none",
     id);
+    assert.equal((await autoplayPage.evaluate(() => window.__fakeClock.pending())).length, 0, `${id} must not start its next wait during a slide`);
+    await waitForPosition(id, 1);
     assert.equal(await currentSliderIndex(id), 1, `${id} did not advance at its configured interval`);
     assert.equal(await autoplayPage.evaluate(() => window.scrollY), initialScrollY, `${id} autoplay moved the page`);
     assert.equal((await autoplayPage.evaluate(() => window.__fakeClock.pending())).length, 1, `${id} scheduled duplicate timers`);
+    await waitForTimer(delay);
     for (let index = 2; index < positions; index += 1) {
       await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay);
-      await autoplayPage.waitForFunction(({ sliderId, pageIndex }) =>
-        Array.from(document.querySelectorAll(`#${sliderId} .slider-dot`))
-          .findIndex((dot) => dot.getAttribute("aria-current") === "true") === pageIndex,
-      { sliderId: id, pageIndex: index });
+      await waitForPosition(id, index);
     }
+    await autoplayPage.evaluate((sliderId) => {
+      const track = document.querySelector(`#${sliderId} [data-track]`);
+      window.__loopSamples = [];
+      function sample(time) {
+        const dots = Array.from(document.querySelectorAll(`#${sliderId} .slider-dot`));
+        window.__loopSamples.push({
+          time,
+          left: track.scrollLeft,
+          opacity: Number(getComputedStyle(track).opacity),
+          snap: getComputedStyle(track).scrollSnapType,
+          page: dots.findIndex((dot) => dot.getAttribute("aria-current") === "true"),
+        });
+        if (!(window.__loopSamples[window.__loopSamples.length - 1].page === 0 &&
+          getComputedStyle(track).scrollSnapType !== "none" && track.style.opacity === "")) {
+          window.requestAnimationFrame(sample);
+        }
+      }
+      window.requestAnimationFrame(sample);
+    }, id);
     await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay);
-    await autoplayPage.waitForFunction((sliderId) =>
-      document.querySelector(`#${sliderId} .slider-dot[aria-current="true"]`)?.getAttribute("aria-label") ===
-        `Go to carousel position 1 of ${document.querySelectorAll(`#${sliderId} .slider-dot`).length}`,
-    id);
+    assert.equal((await autoplayPage.evaluate(() => window.__fakeClock.pending())).length, 0, `${id} must wait for its loop fade to finish`);
+    await waitForPosition(id, 0);
+    await autoplayPage.waitForFunction(() => window.__loopSamples.some((sample) =>
+      sample.page === 0 && sample.snap !== "none" && sample.opacity >= 0.99,
+    ));
+    const loopSamples = await autoplayPage.evaluate(() => window.__loopSamples);
+    const fadeStartIndex = loopSamples.findIndex((sample) => sample.opacity < 0.99);
+    assert.ok(fadeStartIndex >= 0, `${id} must start the loop fade`);
+    const fadeMinimumIndex = loopSamples.reduce((minimum, sample, index) =>
+      sample.opacity < loopSamples[minimum].opacity ? index : minimum, fadeStartIndex);
+    const fadeEndIndex = loopSamples.findIndex((sample, index) =>
+      index > fadeMinimumIndex && sample.opacity >= 0.99 && sample.page === 0 && sample.snap !== "none");
+    const loopJumps = loopSamples.slice(1).map((sample, index) => ({
+      before: loopSamples[index],
+      after: sample,
+    })).filter(({ before, after }) => before.left - after.left > 100);
+    assert.ok(fadeStartIndex >= 0 && fadeEndIndex > fadeMinimumIndex, `${id} must record a complete loop fade (start=${fadeStartIndex}, minimum=${fadeMinimumIndex}, end=${fadeEndIndex}, samples=${JSON.stringify(loopSamples.slice(-8))})`);
+    const fadeDuration = loopSamples[fadeEndIndex].time - loopSamples[fadeStartIndex].time;
+    assert.ok(fadeDuration >= 350 && fadeDuration <= 550, `${id} loop fade should take about 400ms, got ${fadeDuration}ms: ${JSON.stringify({ start: loopSamples[fadeStartIndex], minimum: loopSamples[fadeMinimumIndex], end: loopSamples[fadeEndIndex] })}`);
+    assert.equal(loopJumps.length, 1, `${id} must jump directly to the first position instead of rewinding`);
+    assert.ok(loopJumps[0].after.left <= 1 && loopJumps[0].after.opacity <= 0.1, `${id} loop jump must happen while faded out`);
+    await waitForTimer(delay);
 
     const remainingBeforeResize = (await autoplayPage.evaluate(() => window.__fakeClock.pending()))[0].remaining;
     await autoplayPage.setViewportSize({ width: 391, height: 844 });
@@ -1008,6 +1357,7 @@ try {
         Array.from(document.querySelectorAll(`#${sliderId} .slider-dot`))
           .findIndex((dot) => dot.getAttribute("aria-current") === "true") === pageIndex,
       { sliderId: id, pageIndex: targetIndex });
+      await waitForPosition(id, targetIndex);
       const selectedIndex = await currentSliderIndex(id);
       await waitForTimer(10000);
       await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), 9999);
@@ -1017,10 +1367,7 @@ try {
       await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay - 1);
       assert.equal(await currentSliderIndex(id), selectedIndex, `${id} advanced before its interval after ${actionName} cooldown`);
       await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), 1);
-      await autoplayPage.waitForFunction(({ sliderId, pageIndex }) =>
-        Array.from(document.querySelectorAll(`#${sliderId} .slider-dot`))
-          .findIndex((dot) => dot.getAttribute("aria-current") === "true") === pageIndex,
-      { sliderId: id, pageIndex: (selectedIndex + 1) % positions });
+      await waitForPosition(id, (selectedIndex + 1) % positions);
     }
     const currentIndex = await currentSliderIndex(id);
     const arrowIndex = Math.min(positions - 1, currentIndex + 1);
@@ -1064,14 +1411,6 @@ try {
       return id;
     };
     window.clearTimeout = (id) => timers.delete(id);
-    window.__scrollBehaviors = [];
-    const originalScrollTo = Element.prototype.scrollTo;
-    Element.prototype.scrollTo = function (options) {
-      if (this.classList && this.classList.contains("slider-track")) {
-        window.__scrollBehaviors.push(typeof options === "object" ? options.behavior || "auto" : "auto");
-      }
-      return originalScrollTo.apply(this, arguments);
-    };
     window.__fakeClock = {
       advance(milliseconds) {
         const end = now + milliseconds;
@@ -1105,11 +1444,17 @@ try {
     await reducedMotionPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay * 2);
     assert.equal(await reducedMotionPage.locator(`#${id} .slider-dot[aria-current="true"]`).getAttribute("aria-label"), activeBefore, `${id} moved with reduced motion enabled`);
     await reducedMotionPage.locator(`#${id} [data-next]`).evaluate((button) => button.click());
-    await reducedMotionPage.waitForFunction((sliderId) =>
-      document.querySelector(`#${sliderId} .slider-dot[aria-current="true"]`)?.getAttribute("aria-label") !==
-        `Go to carousel position 1 of ${document.querySelectorAll(`#${sliderId} .slider-dot`).length}`,
-    id);
-    assert.equal((await reducedMotionPage.evaluate(() => window.__scrollBehaviors)).at(-1), "auto", `${id} should use instant scrolling with reduced motion`);
+    const reducedMotionState = await reducedMotionPage.locator(`#${id} [data-track]`).evaluate((track) => ({
+      left: track.scrollLeft,
+      snap: getComputedStyle(track).scrollSnapType,
+      inlineSnap: track.style.scrollSnapType,
+    }));
+    assert.equal(await reducedMotionPage.locator(`#${id} .slider-dot`).evaluateAll((dots) =>
+      dots.findIndex((dot) => dot.getAttribute("aria-current") === "true"),
+    ), 1, `${id} should move immediately with reduced motion`);
+    assert.ok(reducedMotionState.left > 0, `${id} should not animate scrolling with reduced motion`);
+    assert.equal(reducedMotionState.snap, "x mandatory", `${id} should retain native snap with reduced motion`);
+    assert.equal(reducedMotionState.inlineSnap, "", `${id} should not disable snap with reduced motion`);
   }
   await reducedMotionPage.close();
 
@@ -1151,7 +1496,7 @@ try {
   assert.deepEqual(consoleErrors, [], "Browser console/CSP errors were found");
   assert.deepEqual(failedRequests, [], "Browser requests failed");
 
-  console.log(JSON.stringify({ passed: true, target, layouts: layoutResults, toolBreakpoints, structure, siteFiles, autoplay: autoplayResults, internalResponses, toolUrlChecks, swipeStyle, focusResults, chatMotion: chatMotionResults, axeViolations: axeResults, dotTargetSizeExceptions, consoleErrors, failedRequests }, null, 2));
+  console.log(JSON.stringify({ passed: true, target, layouts: layoutResults, toolBreakpoints, structure, siteFiles, autoplay: autoplayResults, slideMotion: slideMotionResults, internalResponses, toolUrlChecks, swipeStyle, focusResults, chatMotion: chatMotionResults, axeViolations: axeResults, dotTargetSizeExceptions, consoleErrors, failedRequests }, null, 2));
 } finally {
   await browser.close();
 }
