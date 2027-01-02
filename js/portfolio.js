@@ -159,14 +159,24 @@
     });
   }
 
-  function initSlider(slider) {
+  function initSlider(slider, autoplayDelay, sliderName) {
     var track = slider.querySelector("[data-track]");
     var previous = slider.querySelector("[data-prev]");
     var next = slider.querySelector("[data-next]");
+    var autoplayToggle = slider.querySelector("[data-autoplay-toggle]");
     var dots = slider.querySelector("[data-dots]");
     var controls = slider.querySelector(".slider-controls");
     var framePending = false;
     var positions = [];
+    var timerId = null;
+    var timerMode = "";
+    var timerDue = 0;
+    var cooldownUntil = 0;
+    var hovered = false;
+    var focused = false;
+    var interacting = false;
+    var sliderInView = false;
+    var autoplayRequested = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     function visibleSlides() {
       return Array.prototype.filter.call(track.children, function (slide) {
@@ -208,9 +218,12 @@
       return nearest;
     }
 
-    function goTo(page) {
+    function goTo(page, automatic) {
       var target = positions[Math.min(positions.length - 1, Math.max(0, page))] || 0;
-      track.scrollTo({ left: target, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      track.scrollTo({
+        left: target,
+        behavior: automatic || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+      });
     }
 
     function update() {
@@ -228,14 +241,80 @@
       next.disabled = track.scrollLeft >= maxScroll() - 2;
     }
 
+    function clearAutoplayTimer() {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+        timerMode = "";
+        timerDue = 0;
+      }
+    }
+
+    function canAutoplay() {
+      return autoplayRequested && sliderInView && document.visibilityState === "visible" &&
+        !hovered && !focused && !interacting && positions.length > 1;
+    }
+
+    function scheduleTimer(mode, due) {
+      if (timerId !== null && timerMode === mode && timerDue === due) {
+        return;
+      }
+      clearAutoplayTimer();
+      timerMode = mode;
+      timerDue = due;
+      timerId = window.setTimeout(function () {
+        timerId = null;
+        timerMode = "";
+        timerDue = 0;
+        if (mode === "cooldown") {
+          reconcileAutoplay();
+          return;
+        }
+        if (canAutoplay() && Date.now() >= cooldownUntil) {
+          goTo((currentPage() + 1) % positions.length, true);
+        }
+        reconcileAutoplay();
+      }, Math.max(0, due - Date.now()));
+    }
+
+    function reconcileAutoplay() {
+      if (!canAutoplay()) {
+        clearAutoplayTimer();
+        return;
+      }
+      if (cooldownUntil > Date.now()) {
+        scheduleTimer("cooldown", cooldownUntil);
+        return;
+      }
+      if (timerId !== null && timerMode === "advance") {
+        return;
+      }
+      scheduleTimer("advance", Date.now() + autoplayDelay);
+    }
+
+    function recordManualUse() {
+      cooldownUntil = Date.now() + 10000;
+      reconcileAutoplay();
+    }
+
+    function updateAutoplayControl() {
+      autoplayToggle.setAttribute("aria-pressed", autoplayRequested ? "true" : "false");
+      autoplayToggle.setAttribute(
+        "aria-label",
+        (autoplayRequested ? "Pause " : "Play ") + sliderName + " autoplay",
+      );
+      autoplayToggle.querySelector("[data-autoplay-icon]").textContent = autoplayRequested ? "Ⅱ" : "▶";
+      autoplayToggle.disabled = positions.length <= 1;
+    }
+
     function buildDots() {
       positions = scrollPositions();
       while (dots.firstChild) {
         dots.removeChild(dots.firstChild);
       }
       var count = positions.length;
-      dots.hidden = count <= 1;
-      controls.hidden = count <= 1;
+      dots.hidden = false;
+      controls.hidden = false;
       for (var index = 0; index < count; index += 1) {
         (function (page) {
           var dot = document.createElement("button");
@@ -243,20 +322,67 @@
           dot.className = "slider-dot";
           dot.setAttribute("aria-label", "Go to carousel position " + (page + 1) + " of " + count);
           dot.addEventListener("click", function () {
+            recordManualUse();
             goTo(page);
           });
           dots.appendChild(dot);
         }(index));
       }
       update();
+      updateAutoplayControl();
+      reconcileAutoplay();
     }
 
     previous.addEventListener("click", function () {
+      recordManualUse();
       goTo(currentPage() - 1);
     });
     next.addEventListener("click", function () {
+      recordManualUse();
       goTo(currentPage() + 1);
     });
+    autoplayToggle.addEventListener("click", function () {
+      autoplayRequested = !autoplayRequested;
+      updateAutoplayControl();
+      reconcileAutoplay();
+    });
+    slider.addEventListener("mouseenter", function () {
+      hovered = true;
+      reconcileAutoplay();
+    });
+    slider.addEventListener("mouseleave", function () {
+      hovered = false;
+      reconcileAutoplay();
+    });
+    slider.addEventListener("focusin", function () {
+      focused = true;
+      reconcileAutoplay();
+    });
+    slider.addEventListener("focusout", function () {
+      window.queueMicrotask(function () {
+        focused = slider.contains(document.activeElement);
+        reconcileAutoplay();
+      });
+    });
+    track.addEventListener("pointerdown", function () {
+      interacting = true;
+      reconcileAutoplay();
+    }, { passive: true });
+    function endPointerInteraction() {
+      if (interacting) {
+        interacting = false;
+        recordManualUse();
+      }
+    }
+    window.addEventListener("pointerup", endPointerInteraction, { passive: true });
+    window.addEventListener("pointercancel", endPointerInteraction, { passive: true });
+    track.addEventListener("touchstart", function () {
+      interacting = true;
+      reconcileAutoplay();
+    }, { passive: true });
+    window.addEventListener("touchend", endPointerInteraction, { passive: true });
+    window.addEventListener("touchcancel", endPointerInteraction, { passive: true });
+    track.addEventListener("wheel", recordManualUse, { passive: true });
     track.addEventListener("scroll", function () {
       if (!framePending) {
         framePending = true;
@@ -269,22 +395,58 @@
     track.addEventListener("keydown", function (event) {
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
+        recordManualUse();
         goTo(currentPage() + (event.key === "ArrowRight" ? 1 : -1));
       }
+    });
+
+    document.addEventListener("visibilitychange", reconcileAutoplay);
+    var visibilityObserver;
+    function updateViewportVisibility() {
+      var rect = slider.getBoundingClientRect();
+      var visibleWidth = Math.max(0, Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0));
+      var visibleHeight = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
+      sliderInView = rect.width > 0 && rect.height > 0 &&
+        visibleWidth * visibleHeight / (rect.width * rect.height) >= 0.5;
+      reconcileAutoplay();
+    }
+    if ("IntersectionObserver" in window) {
+      visibilityObserver = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.target === slider) {
+            sliderInView = entry.isIntersecting && entry.intersectionRatio >= 0.5;
+            reconcileAutoplay();
+          }
+        });
+      }, { threshold: [0, 0.5, 1] });
+      visibilityObserver.observe(slider);
+    } else {
+      window.addEventListener("scroll", updateViewportVisibility, { passive: true });
+      window.addEventListener("resize", updateViewportVisibility);
+      updateViewportVisibility();
+    }
+
+    var motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    motionPreference.addEventListener("change", function (event) {
+      if (event.matches) {
+        autoplayRequested = false;
+      }
+      updateAutoplayControl();
+      reconcileAutoplay();
     });
 
     buildDots();
     return {
       refresh: buildDots,
       reset: function () {
-        track.scrollLeft = 0;
+        track.scrollTo({ left: 0, behavior: "auto" });
         buildDots();
       }
     };
   }
 
-  var journalSlider = initSlider(document.getElementById("journalSlider"));
-  var toolsSlider = initSlider(document.getElementById("toolsSlider"));
+  var journalSlider = initSlider(document.getElementById("journalSlider"), 6000, "journal");
+  var toolsSlider = initSlider(document.getElementById("toolsSlider"), 5000, "free tools");
   var filterButtons = document.querySelectorAll("#journalSlider [data-filter]");
   var journalCards = document.querySelectorAll("#journalSlider .journal-card");
 

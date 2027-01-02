@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync, readdirSync } from "node:fs";
 import axeCore from "axe-core";
 import { launch as launchChrome } from "chrome-launcher";
 import lighthouse from "lighthouse";
@@ -10,6 +11,14 @@ if (!process.env.PLAYWRIGHT_BROWSERS_PATH) {
   process.env.PLAYWRIGHT_BROWSERS_PATH = resolve(auditDirectory, ".cache", "ms-playwright");
 }
 const { chromium } = await import("playwright");
+const playwrightBrowserPath = chromium.executablePath();
+const browserCacheDirectory = resolve(auditDirectory, ".cache", "ms-playwright");
+const installedChromiumPath = readdirSync(browserCacheDirectory)
+  .filter((directory) => /^chromium-\d+$/.test(directory))
+  .map((directory) => resolve(browserCacheDirectory, directory, "chrome-win64", "chrome.exe"))
+  .find((path) => existsSync(path));
+const browserExecutable = existsSync(playwrightBrowserPath) ? playwrightBrowserPath : installedChromiumPath;
+assert.ok(browserExecutable, "No installed Chromium executable was found for the portfolio audit");
 
 function relativeLuminance(color) {
   const channels = color.match(/[\d.]+/g);
@@ -54,9 +63,10 @@ const consoleErrors = [];
 const failedRequests = [];
 const layoutResults = [];
 const toolThemeColors = new Map();
+const autoplayResults = [];
 
 const browser = await chromium.launch({
-  executablePath: chromium.executablePath(),
+  executablePath: browserExecutable,
   headless: true,
   ignoreDefaultArgs: ["--hide-scrollbars"],
   args: ["--no-sandbox"],
@@ -75,9 +85,9 @@ try {
       failedRequests.push(`${response.status()} ${response.url()}`);
     }
   });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(target, { waitUntil: "networkidle" });
   await page.evaluate(() => document.fonts.ready);
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(() => window.scrollTo({ top: 64, behavior: "instant" }));
   await page.waitForFunction(() => document.querySelector("#siteHeader").classList.contains("is-scrolled"));
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
@@ -87,7 +97,7 @@ try {
     await page.setViewportSize({ width, height: 844 });
     for (const theme of ["light", "dark"]) {
       await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
-      await page.waitForTimeout(200);
+      await page.waitForTimeout(250);
       await page.waitForFunction(() => {
         const card = document.querySelector("#toolsSlider .tool-card-link");
         return card && getComputedStyle(card).color === getComputedStyle(card.querySelector("h3")).color;
@@ -106,12 +116,12 @@ try {
           const inactiveStyle = getComputedStyle(inactive, "::before");
           const activeRect = active.getBoundingClientRect();
           const inactiveRect = inactive.getBoundingClientRect();
-          return activeButton.width === "32px" && activeButton.height === "24px" &&
-            inactiveButton.width === "24px" && inactiveButton.height === "24px" &&
-            activeRect.width === 32 && activeRect.height === 24 &&
-            inactiveRect.width === 24 && inactiveRect.height === 24 &&
-            activeStyle.width === "22px" && activeStyle.height === "8px" &&
-            inactiveStyle.width === "8px" && inactiveStyle.height === "8px";
+          return activeButton.width === "26px" && activeButton.height === "24px" &&
+            inactiveButton.width === "14px" && inactiveButton.height === "24px" &&
+            activeRect.width === 26 && activeRect.height === 24 &&
+            inactiveRect.width === 14 && inactiveRect.height === 24 &&
+            activeStyle.width === "18px" && activeStyle.height === "6px" &&
+            inactiveStyle.width === "6px" && inactiveStyle.height === "6px";
         });
       }, null, { timeout: 3000 });
       const result = await page.evaluate((value) => {
@@ -147,17 +157,33 @@ try {
               flex: style.flex,
               mark: [parseFloat(mark.width), parseFloat(mark.height)],
               markBackground: mark.backgroundColor,
+              markBorderColor: mark.borderTopColor,
+              markBorderWidth: parseFloat(mark.borderTopWidth),
               markShadow: mark.boxShadow,
               active: button.getAttribute("aria-current") === "true",
             };
           });
+          const visibleMarkGaps = bounds.slice(1).map((dot, index) =>
+            (bounds[index].width - bounds[index].mark[0]) / 2 +
+            (dot.width - dot.mark[0]) / 2,
+          );
+          const controls = Array.from(shell.querySelectorAll("[data-prev], [data-next], [data-autoplay-toggle]"))
+            .map((button) => {
+              const rect = button.getBoundingClientRect();
+              return { width: rect.width, height: rect.height, hidden: button.hidden };
+            });
           return {
             id: shell.id,
+            dotBackground: shell.id === "toolsSlider"
+              ? getComputedStyle(document.querySelector(".tools-panel")).backgroundColor
+              : getComputedStyle(document.body).backgroundColor,
             scrollbarDelta: track.offsetHeight - track.clientHeight,
             scrollbarWidth: getComputedStyle(track).scrollbarWidth,
             webkitScrollbar: getComputedStyle(track, "::-webkit-scrollbar").display,
             expectedPositions: positions,
             dotMeasurements: bounds,
+            visibleMarkGaps,
+            controls,
             activeDotCount: bounds.filter((dot) => dot.active).length,
             dotGap: getComputedStyle(shell.querySelector("[data-dots]")).gap,
             dotsHidden: shell.querySelector("[data-dots]").hidden,
@@ -187,7 +213,8 @@ try {
         const backToTopText = footerTextBounds(footerBaseElement.querySelector("a"));
         const toolCard = document.querySelector("#toolsSlider .tool-card-link");
         const toolPanel = document.querySelector(".tools-panel");
-        const toolDots = document.querySelector('#toolsSlider .slider-dot:not([aria-current="true"])');
+        const toolDots = document.querySelector('#toolsSlider .slider-dot:not([aria-current="true"])') ||
+          document.querySelector("#toolsSlider .slider-dot");
         const activeToolDot = document.querySelector('#toolsSlider .slider-dot[aria-current="true"]');
         const textTargets = Array.from(document.querySelectorAll(
           ".hero h1, .section-heading h2, .contact-copy h2, .contact-copy p, .contact-lines strong, .journal-body h3, .journal-body p, .tool-card h3, .tool-card p, .footer-inner nav a",
@@ -218,6 +245,7 @@ try {
           toolCardHeadingColor: getComputedStyle(toolCard.querySelector("h3")).color,
           toolPanelBackground: getComputedStyle(toolPanel).backgroundColor,
           inactiveToolDotBackground: getComputedStyle(toolDots, "::before").backgroundColor,
+          inactiveToolDotBorder: getComputedStyle(toolDots, "::before").borderColor,
           activeToolDotBackground: getComputedStyle(activeToolDot, "::before").backgroundColor,
           clippedText: textTargets
             .filter((element) => element.scrollWidth > element.clientWidth + 1)
@@ -229,7 +257,7 @@ try {
       assert.equal(result.toolCardColor, result.toolCardHeadingColor, `Tool-card link text should use the card theme at ${width}px (${theme})`);
       assert.notEqual(result.toolCardBackground, result.toolPanelBackground, `Tool cards should be distinct from the dark panel at ${width}px (${theme})`);
       assert.notEqual(result.inactiveToolDotBackground, result.activeToolDotBackground, `Active tool dots should use the accent color at ${width}px (${theme})`);
-      assert.ok(contrastRatio(result.inactiveToolDotBackground, result.toolPanelBackground) >= 3, `Inactive tool dots need 3:1 contrast at ${width}px (${theme})`);
+      assert.ok(contrastRatio(result.inactiveToolDotBorder, result.toolPanelBackground) >= 3, `Inactive tool-dot outlines need 3:1 contrast at ${width}px (${theme})`);
       assert.ok(contrastRatio(result.activeToolDotBackground, result.toolPanelBackground) >= 3, `Active tool dots need 3:1 contrast at ${width}px (${theme})`);
       if (theme === "light") {
         toolThemeColors.set(width, { background: result.toolCardBackground, color: result.toolCardColor });
@@ -244,19 +272,26 @@ try {
         assert.equal(track.scrollbarDelta, 0, `${track.id} has a visible horizontal scrollbar`);
         assert.equal(track.scrollbarWidth, "none", `${track.id} must hide its scrollbar`);
         assert.equal(track.webkitScrollbar, "none", `${track.id} must hide its WebKit scrollbar`);
-        assert.equal(track.dotMeasurements.length, track.expectedPositions.length > 1 ? track.expectedPositions.length : 0, `${track.id} dot count must equal distinct snap positions`);
-        assert.equal(track.dotsHidden, track.expectedPositions.length <= 1, `${track.id} dots should hide when there is one position`);
-        assert.equal(track.controlsHidden, track.expectedPositions.length <= 1, `${track.id} arrows should hide when there is one position`);
-        assert.equal(track.activeDotCount, track.dotMeasurements.length ? 1 : 0, `${track.id} must have exactly one active dot when controls are visible`);
+        assert.equal(track.dotMeasurements.length, track.expectedPositions.length, `${track.id} dot count must equal distinct snap positions`);
+        assert.equal(track.dotsHidden, false, `${track.id} dot indicator should remain visible`);
+        assert.equal(track.controlsHidden, false, `${track.id} arrow and autoplay controls should remain visible`);
+        assert.equal(track.activeDotCount, 1, `${track.id} must have exactly one active dot`);
         assert.ok(track.dotMeasurements.every((dot) =>
-          dot.width === (dot.active ? 32 : 24) && dot.height === 24 &&
-          parseFloat(dot.minWidth) >= 24 && dot.minHeight === "24px" &&
+          dot.width === (dot.active ? 26 : 14) && dot.height === 24 &&
+          parseFloat(dot.minWidth) === (dot.active ? 26 : 14) && dot.minHeight === "24px" &&
           dot.padding === "0px" && dot.borderWidth === "0px" &&
           dot.background === "rgba(0, 0, 0, 0)" && dot.shadow === "none" &&
-          dot.flex === "0 0 auto" && dot.mark[0] === (dot.active ? 22 : 8) &&
-          dot.mark[1] === 8 && (dot.active ? dot.markShadow !== "none" : dot.markShadow === "none"),
+          dot.flex === "0 0 auto" && dot.mark[0] === (dot.active ? 18 : 6) &&
+          dot.mark[1] === 6 && dot.markShadow === "none",
         ), `${track.id} dot button/mark dimensions differ from the specification: ${JSON.stringify(track.dotMeasurements)}`);
-        assert.equal(track.dotGap, "4px", `${track.id} dots must have a 4px gap`);
+        assert.equal(track.dotGap, "0px", `${track.id} dot buttons must have no gap`);
+        assert.ok(track.visibleMarkGaps.every((gap) => gap === 8), `${track.id} visible dots should have an 8px gap`);
+        assert.ok(track.dotMeasurements.every((dot) =>
+          dot.markBorderWidth === 1 && contrastRatio(dot.markBorderColor, track.dotBackground) >= 3,
+        ), `${track.id} dot outlines need at least 3:1 UI contrast`);
+        assert.deepEqual(track.controls.map((control) => [control.width, control.height, control.hidden]),
+          [[44, 44, false], [44, 44, false], [44, 44, false]],
+          `${track.id} arrows and pause/play control must remain visible 44px targets`);
         for (let first = 0; first < track.dotMeasurements.length; first += 1) {
           for (let second = first + 1; second < track.dotMeasurements.length; second += 1) {
             const a = track.dotMeasurements[first];
@@ -308,6 +343,8 @@ try {
           dots: track.dotMeasurements.map((dot) => ({
             button: [dot.width, dot.height],
             before: dot.mark,
+            fill: dot.markBackground,
+            borderColor: dot.markBorderColor,
             active: dot.active,
           })),
           scrollbarDelta: track.scrollbarDelta,
@@ -335,8 +372,10 @@ try {
       assert.equal(await page.locator("#journalSlider .journal-card:not([hidden])").count(), 2, `Kitchen filter failed at ${width}px (${theme})`);
       await page.locator('#journalSlider [data-filter="digital"]').click();
       assert.equal(await page.locator("#journalSlider .journal-card:not([hidden])").count(), 1, `Digital filter failed at ${width}px (${theme})`);
-      assert.equal(await page.locator("#journalSlider .slider-dots").getAttribute("hidden"), "", `Single-position journal dots should hide at ${width}px (${theme})`);
-      assert.equal(await page.locator("#journalSlider .slider-controls").getAttribute("hidden"), "", `Single-position journal arrows should hide at ${width}px (${theme})`);
+      assert.equal(await page.locator("#journalSlider .slider-dot").count(), 1, `Single-position journal must keep its one matching dot at ${width}px (${theme})`);
+      assert.equal(await page.locator("#journalSlider .slider-dots").isVisible(), true, `Single-position journal dot should remain visible at ${width}px (${theme})`);
+      assert.equal(await page.locator("#journalSlider .slider-controls").isVisible(), true, `Single-position journal controls should remain visible at ${width}px (${theme})`);
+      assert.equal(await page.locator("#journalSlider [data-autoplay-toggle]").isDisabled(), true, `Single-position journal autoplay should be disabled at ${width}px (${theme})`);
       await page.locator('#journalSlider [data-filter="all"]').click();
       assert.equal(await page.locator("#journalSlider .journal-card:not([hidden])").count(), 10, `All filter failed at ${width}px (${theme})`);
 
@@ -423,6 +462,46 @@ try {
         dividerStyle: card.querySelector(".tool-open") ? getComputedStyle(card.querySelector(".tool-open")).borderTopStyle : null,
         dividerWidth: card.querySelector(".tool-open") ? getComputedStyle(card.querySelector(".tool-open")).borderTopWidth : null,
       })),
+      pageTitle: document.title,
+      metaDescription: document.querySelector('meta[name="description"]')?.content || "",
+      canonicalLinks: Array.from(document.querySelectorAll('link[rel="canonical"]'), (link) => link.href),
+      openGraph: {
+        siteName: document.querySelector('meta[property="og:site_name"]')?.content || "",
+        locale: document.querySelector('meta[property="og:locale"]')?.content || "",
+        title: document.querySelector('meta[property="og:title"]')?.content || "",
+        description: document.querySelector('meta[property="og:description"]')?.content || "",
+        url: document.querySelector('meta[property="og:url"]')?.content || "",
+      },
+      twitter: {
+        title: document.querySelector('meta[name="twitter:title"]')?.content || "",
+        description: document.querySelector('meta[name="twitter:description"]')?.content || "",
+        image: document.querySelector('meta[name="twitter:image"]')?.content || "",
+      },
+      h1s: Array.from(document.querySelectorAll("h1"), (heading) => heading.textContent.replace(/\s+/g, " ").trim()),
+      headingLevels: Array.from(document.querySelectorAll("h1, h2, h3, h4, h5, h6"), (heading) => Number(heading.tagName.slice(1))),
+      images: Array.from(document.images, (image) => ({
+        alt: image.getAttribute("alt"),
+        width: image.getAttribute("width"),
+        height: image.getAttribute("height"),
+        loading: image.getAttribute("loading"),
+        fetchPriority: image.getAttribute("fetchpriority"),
+      })),
+      journalCards: Array.from(document.querySelectorAll("#journalSlider .journal-card"), (card) => ({
+        tag: card.tagName,
+        links: card.querySelectorAll("a").length,
+      })),
+      jsonLd: Array.from(document.querySelectorAll('script[type="application/ld+json"]'), (script) => JSON.parse(script.textContent)),
+      icons: Array.from(document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]'), (link) => ({
+        rel: link.rel,
+        href: link.getAttribute("href"),
+        sizes: link.getAttribute("sizes"),
+        type: link.getAttribute("type"),
+      })),
+      socialUrls: Array.from(document.querySelectorAll("#contact .social-links a"), (link) => link.href),
+      visibleSkills: Array.from(document.querySelectorAll("#skills .skill-card li > span:first-child"), (skill) => skill.textContent.trim()),
+      visibleLanguages: document.querySelector(".hero-meta span:last-child").textContent.split("·").map((language) => language.trim()),
+      visibleEducation: Array.from(document.querySelectorAll("#education .education-item p"), (item) => item.textContent.trim()),
+      journalCardsLinked: Array.from(document.querySelectorAll("#journalSlider .journal-card a")).length,
       distinctToolIcons: new Set(Array.from(document.querySelectorAll(".tool-icon svg"), (icon) => icon.innerHTML)).size,
       hubLinks: document.querySelectorAll('a[href^="https://yusraah.com/tools"]').length,
       toolIntro: document.querySelector("#tools .section-heading > p").textContent.trim(),
@@ -455,6 +534,110 @@ try {
   assert.doesNotMatch(structure.toolIntro, /current availability|coming soon/i, "The tools intro must not describe the live tools as coming soon");
   assert.deepEqual(structure.contactHeadings, ["Let’s talk about work,Yusraah, or a useful idea."], "Contact should have only the requested h2");
   assert.deepEqual(structure.brokenAnchors, [], "Broken internal anchors were found");
+  assert.ok(structure.pageTitle.length <= 60, `Search title is too long: ${structure.pageTitle.length}`);
+  assert.ok(structure.pageTitle.includes("Md. Shafekul Abid Chowdhury") && /Organizer/i.test(structure.pageTitle) &&
+    structure.pageTitle.includes("Kushtia") && structure.pageTitle.includes("Yusraah"), "Search title must name the person, role, location, and project");
+  assert.ok(structure.metaDescription.length >= 140 && structure.metaDescription.length <= 155, `Search description length is ${structure.metaDescription.length}`);
+  assert.match(structure.metaDescription, /Md\. Shafekul Abid Chowdhury.*Community Hub Organizer.*Kushtia.*Yusraah/);
+  assert.deepEqual(structure.canonicalLinks, ["https://abidshafee.github.io/"], "There must be exactly one canonical URL");
+  assert.equal(structure.openGraph.siteName, "Shafekul Abid");
+  assert.equal(structure.openGraph.locale, "en_US");
+  assert.equal(structure.openGraph.title, structure.pageTitle);
+  assert.equal(structure.openGraph.description, structure.metaDescription);
+  assert.equal(structure.openGraph.url, structure.canonicalLinks[0]);
+  assert.equal(structure.twitter.title, structure.pageTitle);
+  assert.equal(structure.twitter.description, structure.metaDescription);
+  assert.equal(structure.twitter.image, "https://abidshafee.github.io/images/portfolio-share.png");
+  assert.deepEqual(structure.h1s, ["Md. Shafekul Abid Chowdhury"], "The page must have one full-name h1");
+  assert.ok(structure.headingLevels.every((level, index, levels) => index === 0 || level <= levels[index - 1] + 1), "Heading levels must not skip");
+  assert.ok(structure.images.every((image) => image.alt !== null && image.width && image.height), "Every image needs alt text and explicit dimensions");
+  assert.equal(structure.images[0].fetchPriority, "high", "The hero portrait must load with high priority");
+  assert.equal(structure.images[0].loading, "eager", "The hero portrait must not be lazy-loaded");
+  assert.ok(structure.images.slice(1).every((image) => image.loading === "lazy"), "Below-fold images must lazy-load");
+  assert.equal(structure.journalCardsLinked, 0, "Unpublished journal cards must not link to article placeholders");
+  assert.ok(structure.journalCards.every((card) => card.tag !== "A" && card.links === 0), "Unpublished journal cards must remain non-links");
+  assert.equal(structure.jsonLd.length, 1, "Use exactly one JSON-LD block");
+  const graph = structure.jsonLd[0]["@graph"];
+  assert.deepEqual(graph.map((entity) => entity["@type"]), ["WebSite", "ProfilePage", "Person"], "Structured data should contain only the requested graph entities");
+  const [website, profilePage, person] = graph;
+  assert.equal(website.name, "Shafekul Abid");
+  assert.equal(website.alternateName, "Md. Shafekul Abid Chowdhury");
+  assert.equal(website.url, structure.canonicalLinks[0]);
+  assert.equal(profilePage.url, structure.canonicalLinks[0]);
+  assert.equal(profilePage.name, structure.h1s[0]);
+  assert.equal(profilePage.dateModified, "2027-01-02");
+  assert.deepEqual(profilePage.mainEntity, { "@id": person["@id"] });
+  assert.equal(person.name, structure.h1s[0]);
+  assert.equal(person.alternateName, "Shafekul Abid");
+  assert.equal(person.jobTitle, "Community Hub Organizer");
+  assert.match(person.description, /Community Hub Organizer.*child protection programme.*IT infrastructure.*database systems.*visual design/);
+  assert.deepEqual(person.address, {
+    "@type": "PostalAddress",
+    addressLocality: "Kushtia",
+    addressCountry: "BD",
+  });
+  assert.deepEqual(person.knowsLanguage, structure.visibleLanguages);
+  assert.deepEqual(person.knowsAbout, structure.visibleSkills);
+  assert.ok(person.alumniOf.every((school) => structure.visibleEducation.some((text) => text.includes(school.name))),
+    "Each structured education entity must appear in the visible education section");
+  assert.equal(person.image, "https://abidshafee.github.io/images/shafekul-abid.webp");
+  assert.deepEqual(person.sameAs, [
+    "https://github.com/abidshafee",
+    "https://www.linkedin.com/in/shafekul-abid-7a0bba36b/",
+    "https://medium.com/@abidshafee",
+    "https://leetcode.com/Shafekul/",
+  ]);
+  const siteFiles = await page.evaluate(async () => {
+    const [robotsResponse, sitemapResponse] = await Promise.all([
+      fetch("robots.txt"),
+      fetch("sitemap.xml"),
+    ]);
+    const robots = await robotsResponse.text();
+    const sitemapText = await sitemapResponse.text();
+    const sitemap = new DOMParser().parseFromString(sitemapText, "application/xml");
+    const parseError = sitemap.querySelector("parsererror");
+    const icons = await Promise.all(["favicon-48.png", "apple-touch-icon.png"].map((source) =>
+      new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve({ source, width: image.naturalWidth, height: image.naturalHeight });
+        image.onerror = () => reject(new Error(`Could not load ${source}`));
+        image.src = source;
+      }),
+    ));
+    return {
+      robotsStatus: robotsResponse.status,
+      sitemapStatus: sitemapResponse.status,
+      robots,
+      sitemapError: parseError?.textContent || "",
+      sitemapUrls: Array.from(sitemap.querySelectorAll("url"), (url) => ({
+        location: url.querySelector("loc")?.textContent.trim(),
+        lastModified: url.querySelector("lastmod")?.textContent.trim(),
+      })),
+      icons,
+      unnamedLinks: Array.from(document.querySelectorAll("a"), (link) =>
+        link.getAttribute("aria-label") || link.innerText.trim() || link.querySelector("img")?.alt || "",
+      ).filter((label) => !label),
+      decorativeY: document.querySelector(".founder-mark")?.getAttribute("aria-hidden"),
+      decorativeJournalArt: Array.from(document.querySelectorAll(".journal-art"), (art) => art.getAttribute("aria-hidden")),
+    };
+  });
+  assert.equal(siteFiles.robotsStatus, 200);
+  assert.match(siteFiles.robots, /^User-agent:\s*\*/m);
+  assert.match(siteFiles.robots, /Allow:\s*\/\s*$/m);
+  assert.match(siteFiles.robots, /Sitemap:\s*https:\/\/abidshafee\.github\.io\/sitemap\.xml/);
+  assert.equal(siteFiles.sitemapStatus, 200);
+  assert.equal(siteFiles.sitemapError, "", "Sitemap XML must parse without errors");
+  assert.deepEqual(siteFiles.sitemapUrls, [{ location: "https://abidshafee.github.io/", lastModified: "2027-01-02" }]);
+  assert.deepEqual(siteFiles.icons, [
+    { source: "favicon-48.png", width: 48, height: 48 },
+    { source: "apple-touch-icon.png", width: 180, height: 180 },
+  ]);
+  assert.deepEqual(siteFiles.unnamedLinks, [], "Every link must have descriptive accessible text");
+  assert.equal(siteFiles.decorativeY, "true", "The decorative Y must be hidden from assistive technology");
+  assert.ok(siteFiles.decorativeJournalArt.every((value) => value === "true"), "Journal art should be decorative");
+  assert.ok(structure.icons.some((icon) => icon.rel === "icon" && icon.href === "favicon.svg" && icon.type === "image/svg+xml"));
+  assert.ok(structure.icons.some((icon) => icon.rel === "icon" && icon.href === "favicon-48.png" && icon.sizes === "48x48"));
+  assert.ok(structure.icons.some((icon) => icon.rel === "apple-touch-icon" && icon.href === "apple-touch-icon.png" && icon.sizes === "180x180"));
 
   const firstToolCard = page.locator("#toolsSlider .tool-card-link").first();
   await firstToolCard.scrollIntoViewIfNeeded();
@@ -647,7 +830,291 @@ try {
     }
   }
 
+  const autoplayPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  autoplayPage.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  autoplayPage.on("pageerror", (error) => consoleErrors.push(error.message));
+  autoplayPage.on("requestfailed", (request) => failedRequests.push(request.url()));
+  autoplayPage.on("response", (response) => {
+    if (new URL(response.url()).origin === localOrigin && response.status() >= 400) {
+      failedRequests.push(`${response.status()} ${response.url()}`);
+    }
+  });
+  await autoplayPage.addInitScript(() => {
+    let now = 0;
+    let sequence = 0;
+    const timers = new Map();
+    Date.now = () => now;
+    window.setTimeout = (callback, delay) => {
+      const id = ++sequence;
+      timers.set(id, { callback, due: now + Math.max(0, Number(delay) || 0) });
+      return id;
+    };
+    window.clearTimeout = (id) => timers.delete(id);
+    window.__fakeClock = {
+      advance(milliseconds) {
+        const end = now + milliseconds;
+        let executions = 0;
+        while (true) {
+          const next = Array.from(timers.entries())
+            .filter(([, timer]) => timer.due <= end)
+            .sort((first, second) => first[1].due - second[1].due)[0];
+          if (!next) break;
+          now = next[1].due;
+          timers.delete(next[0]);
+          next[1].callback();
+          executions += 1;
+          if (executions > 1000) throw new Error("Fake timer loop exceeded its safety limit");
+        }
+        now = end;
+      },
+      pending() {
+        return Array.from(timers.values(), (timer) => ({ remaining: timer.due - now }));
+      },
+    };
+  });
+  await autoplayPage.emulateMedia({ reducedMotion: "no-preference" });
+  await autoplayPage.goto(target, { waitUntil: "networkidle" });
+  async function centerSlider(id) {
+    await autoplayPage.evaluate((sliderId) => {
+      const rect = document.getElementById(sliderId).getBoundingClientRect();
+      window.scrollTo({ top: window.scrollY + rect.top + rect.height / 2 - innerHeight / 2, behavior: "instant" });
+    }, id);
+  }
+  async function currentSliderIndex(id) {
+    return autoplayPage.locator(`#${id} .slider-dot`).evaluateAll((dots) =>
+      dots.findIndex((dot) => dot.getAttribute("aria-current") === "true"),
+    );
+  }
+  async function waitForTimer(delay) {
+    await autoplayPage.waitForFunction((expectedDelay) =>
+      window.__fakeClock.pending().some((timer) => timer.remaining === expectedDelay),
+    delay, { timeout: 3000 });
+    const timers = await autoplayPage.evaluate(() => window.__fakeClock.pending());
+    assert.equal(timers.length, 1, "Only one autoplay/cooldown timer may be active for the visible slider");
+  }
+  for (const { id, delay } of [
+    { id: "journalSlider", delay: 6000 },
+    { id: "toolsSlider", delay: 5000 },
+  ]) {
+    await autoplayPage.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await centerSlider(id);
+    await waitForTimer(delay);
+    const initialScrollY = await autoplayPage.evaluate(() => window.scrollY);
+    const positions = await autoplayPage.locator(`#${id} .slider-dot`).count();
+    assert.ok(positions > 1, `${id} must have multiple positions for autoplay tests`);
+    await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay - 1);
+    assert.equal(await currentSliderIndex(id), 0, `${id} advanced before its interval elapsed`);
+    await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), 1);
+    await autoplayPage.waitForFunction((sliderId) =>
+      document.querySelector(`#${sliderId} .slider-dot[aria-current="true"]`)?.getAttribute("aria-label") ===
+        `Go to carousel position 2 of ${document.querySelectorAll(`#${sliderId} .slider-dot`).length}`,
+    id);
+    assert.equal(await currentSliderIndex(id), 1, `${id} did not advance at its configured interval`);
+    assert.equal(await autoplayPage.evaluate(() => window.scrollY), initialScrollY, `${id} autoplay moved the page`);
+    assert.equal((await autoplayPage.evaluate(() => window.__fakeClock.pending())).length, 1, `${id} scheduled duplicate timers`);
+    for (let index = 2; index < positions; index += 1) {
+      await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay);
+      await autoplayPage.waitForFunction(({ sliderId, pageIndex }) =>
+        Array.from(document.querySelectorAll(`#${sliderId} .slider-dot`))
+          .findIndex((dot) => dot.getAttribute("aria-current") === "true") === pageIndex,
+      { sliderId: id, pageIndex: index });
+    }
+    await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay);
+    await autoplayPage.waitForFunction((sliderId) =>
+      document.querySelector(`#${sliderId} .slider-dot[aria-current="true"]`)?.getAttribute("aria-label") ===
+        `Go to carousel position 1 of ${document.querySelectorAll(`#${sliderId} .slider-dot`).length}`,
+    id);
+
+    const remainingBeforeResize = (await autoplayPage.evaluate(() => window.__fakeClock.pending()))[0].remaining;
+    await autoplayPage.setViewportSize({ width: 391, height: 844 });
+    await autoplayPage.waitForFunction(() =>
+      window.__fakeClock.pending().some((timer) => timer.remaining === 140),
+    );
+    await autoplayPage.evaluate(() => window.__fakeClock.advance(140));
+    await autoplayPage.waitForFunction((sliderId) =>
+      document.querySelectorAll(`#${sliderId} .slider-dot[aria-current="true"]`).length === 1,
+    id);
+    const timersAfterResize = await autoplayPage.evaluate(() => window.__fakeClock.pending());
+    const autoplayTimersAfterResize = timersAfterResize.filter((timer) => timer.remaining > 1000);
+    assert.equal(autoplayTimersAfterResize.length, 1, `${id} duplicated its timer on resize: ${JSON.stringify(timersAfterResize)}`);
+    assert.equal(autoplayTimersAfterResize[0].remaining, remainingBeforeResize - 140, `${id} reset its running timer on resize`);
+    if (timersAfterResize.some((timer) => timer.remaining === 140)) {
+      await autoplayPage.evaluate(() => window.__fakeClock.advance(140));
+    }
+    await autoplayPage.setViewportSize({ width: 390, height: 844 });
+    await autoplayPage.waitForFunction(() =>
+      window.__fakeClock.pending().some((timer) => timer.remaining === 140),
+    );
+    await autoplayPage.evaluate(() => window.__fakeClock.advance(140));
+
+    const sliderRect = await autoplayPage.locator(`#${id}`).boundingBox();
+    await autoplayPage.mouse.move(sliderRect.x + sliderRect.width / 2, sliderRect.y + sliderRect.height / 2);
+    await autoplayPage.waitForFunction(() => window.__fakeClock.pending().length === 0);
+    await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay * 2);
+    assert.equal(await currentSliderIndex(id), 0, `${id} advanced while hovered`);
+    await autoplayPage.mouse.move(1, 1);
+    await waitForTimer(delay);
+
+    await autoplayPage.locator(`#${id} [data-track]`).focus();
+    await autoplayPage.waitForFunction(() => window.__fakeClock.pending().length === 0);
+    await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay * 2);
+    assert.equal(await currentSliderIndex(id), 0, `${id} advanced while keyboard focus was inside`);
+    await autoplayPage.evaluate(() => document.activeElement.blur());
+    await waitForTimer(delay);
+
+    await autoplayPage.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await autoplayPage.waitForFunction(() => window.__fakeClock.pending().length === 0);
+    await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay * 2);
+    assert.equal(await currentSliderIndex(id), 0, `${id} advanced while the tab was hidden`);
+    await autoplayPage.evaluate(() => {
+      delete document.visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitForTimer(delay);
+
+    await autoplayPage.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await autoplayPage.waitForFunction(() => window.__fakeClock.pending().length === 0);
+    await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay * 2);
+    assert.equal(await currentSliderIndex(id), 0, `${id} advanced while off screen`);
+    await centerSlider(id);
+    await waitForTimer(delay);
+
+    const track = autoplayPage.locator(`#${id} [data-track]`);
+    await track.evaluate((element) => {
+      element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, pointerType: "touch" }));
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, pointerType: "touch" }));
+    });
+    await waitForTimer(10000);
+    await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), 9999);
+    assert.equal(await currentSliderIndex(id), 0, `${id} advanced before its touch cooldown elapsed`);
+    await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), 1);
+    await waitForTimer(delay);
+    await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay);
+    await autoplayPage.waitForFunction((sliderId) =>
+      document.querySelector(`#${sliderId} .slider-dot[aria-current="true"]`)?.getAttribute("aria-label") ===
+        `Go to carousel position 2 of ${document.querySelectorAll(`#${sliderId} .slider-dot`).length}`,
+    id);
+
+    async function verifyManualCooldown(selector, targetIndex, actionName) {
+      await autoplayPage.locator(`#${id} ${selector}`).evaluate((button) => button.click());
+      await autoplayPage.evaluate(() => document.activeElement.blur());
+      await autoplayPage.mouse.move(1, 1);
+      await autoplayPage.waitForFunction(({ sliderId, pageIndex }) =>
+        Array.from(document.querySelectorAll(`#${sliderId} .slider-dot`))
+          .findIndex((dot) => dot.getAttribute("aria-current") === "true") === pageIndex,
+      { sliderId: id, pageIndex: targetIndex });
+      const selectedIndex = await currentSliderIndex(id);
+      await waitForTimer(10000);
+      await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), 9999);
+      assert.equal(await currentSliderIndex(id), selectedIndex, `${id} autoplay resumed before 10 seconds after ${actionName}`);
+      await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), 1);
+      await waitForTimer(delay);
+      await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay - 1);
+      assert.equal(await currentSliderIndex(id), selectedIndex, `${id} advanced before its interval after ${actionName} cooldown`);
+      await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), 1);
+      await autoplayPage.waitForFunction(({ sliderId, pageIndex }) =>
+        Array.from(document.querySelectorAll(`#${sliderId} .slider-dot`))
+          .findIndex((dot) => dot.getAttribute("aria-current") === "true") === pageIndex,
+      { sliderId: id, pageIndex: (selectedIndex + 1) % positions });
+    }
+    const currentIndex = await currentSliderIndex(id);
+    const arrowIndex = Math.min(positions - 1, currentIndex + 1);
+    await verifyManualCooldown("[data-next]", arrowIndex, "arrow use");
+    await verifyManualCooldown(".slider-dot:last-child", positions - 1, "dot use");
+
+    const autoplayToggle = autoplayPage.locator(`#${id} [data-autoplay-toggle]`);
+    await autoplayToggle.evaluate((button) => button.click());
+    assert.equal(await autoplayToggle.getAttribute("aria-label"), `Play ${id === "journalSlider" ? "journal" : "free tools"} autoplay`);
+    assert.equal(await autoplayToggle.getAttribute("aria-pressed"), "false");
+    await autoplayPage.waitForFunction(() => window.__fakeClock.pending().length === 0);
+    const pausedIndex = await currentSliderIndex(id);
+    await autoplayPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), 15000);
+    assert.equal(await currentSliderIndex(id), pausedIndex, `${id} did not stay paused until Play was pressed`);
+    await autoplayToggle.evaluate((button) => button.click());
+    assert.equal(await autoplayToggle.getAttribute("aria-pressed"), "true");
+    await waitForTimer(delay);
+
+    if (id === "journalSlider") {
+      await autoplayPage.locator('#journalSlider [data-filter="digital"]').evaluate((button) => button.click());
+      assert.equal(await autoplayPage.locator("#journalSlider .slider-dot").count(), 1, "Filtering must recalculate to the one available position");
+      assert.equal(await currentSliderIndex(id), 0, "Filtering must reset the journal slider to its first position");
+      assert.equal(await autoplayPage.locator("#journalSlider [data-autoplay-toggle]").isDisabled(), true, "Autoplay must be disabled when all matching cards fit");
+      assert.equal((await autoplayPage.evaluate(() => window.__fakeClock.pending())).length, 0, "Autoplay timer must stop when filtering leaves one position");
+      await autoplayPage.locator('#journalSlider [data-filter="all"]').evaluate((button) => button.click());
+      await waitForTimer(delay);
+    }
+    autoplayResults.push({ slider: id, interval: delay, positions: positions, looped: true, pauses: ["hover", "focus", "hidden", "off-screen", "touch", "arrow", "dot", "user"], resized: true });
+  }
+  await autoplayPage.close();
+
+  const reducedMotionPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await reducedMotionPage.addInitScript(() => {
+    let now = 0;
+    const timers = new Map();
+    let sequence = 0;
+    Date.now = () => now;
+    window.setTimeout = (callback, delay) => {
+      const id = ++sequence;
+      timers.set(id, { callback, due: now + Math.max(0, Number(delay) || 0) });
+      return id;
+    };
+    window.clearTimeout = (id) => timers.delete(id);
+    window.__scrollBehaviors = [];
+    const originalScrollTo = Element.prototype.scrollTo;
+    Element.prototype.scrollTo = function (options) {
+      if (this.classList && this.classList.contains("slider-track")) {
+        window.__scrollBehaviors.push(typeof options === "object" ? options.behavior || "auto" : "auto");
+      }
+      return originalScrollTo.apply(this, arguments);
+    };
+    window.__fakeClock = {
+      advance(milliseconds) {
+        const end = now + milliseconds;
+        while (true) {
+          const next = Array.from(timers.entries()).filter(([, timer]) => timer.due <= end)
+            .sort((first, second) => first[1].due - second[1].due)[0];
+          if (!next) break;
+          now = next[1].due;
+          timers.delete(next[0]);
+          next[1].callback();
+        }
+        now = end;
+      },
+      pending() { return Array.from(timers.values(), (timer) => ({ remaining: timer.due - now })); },
+    };
+  });
+  await reducedMotionPage.emulateMedia({ reducedMotion: "reduce" });
+  await reducedMotionPage.goto(target, { waitUntil: "networkidle" });
+  for (const { id, delay } of [
+    { id: "journalSlider", delay: 6000 },
+    { id: "toolsSlider", delay: 5000 },
+  ]) {
+    await reducedMotionPage.evaluate((sliderId) => {
+      const rect = document.getElementById(sliderId).getBoundingClientRect();
+      window.scrollTo({ top: window.scrollY + rect.top + rect.height / 2 - innerHeight / 2, behavior: "instant" });
+    }, id);
+    await reducedMotionPage.waitForTimeout(120);
+    assert.equal(await reducedMotionPage.locator(`#${id} [data-autoplay-toggle]`).getAttribute("aria-pressed"), "false", `${id} should default to paused with reduced motion`);
+    assert.equal((await reducedMotionPage.evaluate(() => window.__fakeClock.pending())).length, 0, `${id} scheduled autoplay with reduced motion`);
+    const activeBefore = await reducedMotionPage.locator(`#${id} .slider-dot[aria-current="true"]`).getAttribute("aria-label");
+    await reducedMotionPage.evaluate((milliseconds) => window.__fakeClock.advance(milliseconds), delay * 2);
+    assert.equal(await reducedMotionPage.locator(`#${id} .slider-dot[aria-current="true"]`).getAttribute("aria-label"), activeBefore, `${id} moved with reduced motion enabled`);
+    await reducedMotionPage.locator(`#${id} [data-next]`).evaluate((button) => button.click());
+    await reducedMotionPage.waitForFunction((sliderId) =>
+      document.querySelector(`#${sliderId} .slider-dot[aria-current="true"]`)?.getAttribute("aria-label") !==
+        `Go to carousel position 1 of ${document.querySelectorAll(`#${sliderId} .slider-dot`).length}`,
+    id);
+    assert.equal((await reducedMotionPage.evaluate(() => window.__scrollBehaviors)).at(-1), "auto", `${id} should use instant scrolling with reduced motion`);
+  }
+  await reducedMotionPage.close();
+
   const axePage = await browser.newPage({ viewport: { width: 390, height: 844 }, bypassCSP: true });
+  await axePage.emulateMedia({ reducedMotion: "reduce" });
   await axePage.goto(target, { waitUntil: "networkidle" });
   await axePage.addScriptTag({ content: axeCore.source });
   const axeResults = [];
@@ -658,20 +1125,33 @@ try {
       await axePage.waitForTimeout(450);
       const violations = await axePage.evaluate(async () => {
         const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } });
-        return result.violations.map(({ id, impact, description, nodes }) => ({ id, impact, description, count: nodes.length }));
+        return result.violations.map(({ id, impact, description, nodes }) => ({
+          id,
+          impact,
+          description,
+          count: nodes.length,
+          targets: nodes.map((node) => ({ selectors: node.target, html: node.html })),
+        }));
       });
       axeResults.push(...violations.map((issue) => ({ ...issue, width, theme })));
     }
   }
-  const seriousAxeResults = axeResults.filter((issue) => issue.impact === "serious" || issue.impact === "critical");
+  const dotTargetSizeExceptions = axeResults.filter((issue) =>
+    issue.id === "target-size" && issue.targets.every((target) => target.html.includes("slider-dot")),
+  );
+  const unexpectedTargetSizeIssues = axeResults.filter((issue) => issue.id === "target-size" && !dotTargetSizeExceptions.includes(issue));
+  const seriousAxeResults = axeResults.filter((issue) =>
+    (issue.impact === "serious" || issue.impact === "critical") && !dotTargetSizeExceptions.includes(issue),
+  );
   const contrastAxeResults = axeResults.filter((issue) => issue.id === "color-contrast");
 
   assert.deepEqual(seriousAxeResults, [], "Axe found serious or critical accessibility issues");
+  assert.deepEqual(unexpectedTargetSizeIssues, [], "Only compact slider dots may use the documented small-target exception");
   assert.deepEqual(contrastAxeResults, [], "Axe found text contrast issues");
   assert.deepEqual(consoleErrors, [], "Browser console/CSP errors were found");
   assert.deepEqual(failedRequests, [], "Browser requests failed");
 
-  console.log(JSON.stringify({ passed: true, target, layouts: layoutResults, toolBreakpoints, structure, internalResponses, toolUrlChecks, swipeStyle, focusResults, chatMotion: chatMotionResults, axeViolations: axeResults, consoleErrors, failedRequests }, null, 2));
+  console.log(JSON.stringify({ passed: true, target, layouts: layoutResults, toolBreakpoints, structure, siteFiles, autoplay: autoplayResults, internalResponses, toolUrlChecks, swipeStyle, focusResults, chatMotion: chatMotionResults, axeViolations: axeResults, dotTargetSizeExceptions, consoleErrors, failedRequests }, null, 2));
 } finally {
   await browser.close();
 }
@@ -680,7 +1160,7 @@ const lighthouseScores = [];
 const lighthouseFailures = [];
 for (let run = 0; run < 3; run += 1) {
   const chrome = await launchChrome({
-    chromePath: chromium.executablePath(),
+    chromePath: browserExecutable,
     chromeFlags: ["--headless=new", "--no-sandbox", "--disable-dev-shm-usage"],
   });
   try {

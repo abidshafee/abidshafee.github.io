@@ -400,7 +400,7 @@
   .slider-controls {
     display: flex;
     flex: 0 0 auto;
-    gap: 10px;
+    gap: 8px;
   }
 
   .slider-track {
@@ -432,7 +432,7 @@
     align-items: center;
     justify-content: center;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 0;
     margin-top: 2px;
   }
 
@@ -1451,8 +1451,8 @@
 
   .arrow-button {
     display: grid;
-    width: 48px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
     flex: 0 0 auto;
     place-items: center;
     border: 1px solid var(--line);
@@ -1485,9 +1485,9 @@
   .slider-dot {
     position: relative;
     display: grid;
-    width: 24px;
+    width: 14px;
     height: 24px;
-    min-width: 24px;
+    min-width: 14px;
     min-height: 24px;
     flex: 0 0 auto;
     place-items: center;
@@ -1500,24 +1500,26 @@
 
   .slider-dot::before {
     display: block;
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
+    box-sizing: border-box;
     border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--ink) 70%, transparent);
+    border: 1px solid var(--ink);
+    background: color-mix(in srgb, var(--ink) 25%, var(--surface));
     content: "";
-    transition: background-color .2s ease, width .2s ease, box-shadow .2s ease;
+    transition: background-color .2s ease, border-color .2s ease, width .2s ease;
   }
 
   .slider-dot[aria-current="true"]::before {
-    width: 22px;
-    background: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+    width: 18px;
+    height: 6px;
+    background: var(--accent-text);
+    border-color: var(--accent-text);
   }
 
-  .slider-dot[aria-current="true"],
-  .slider-dot.is-current {
-    width: 32px;
-    min-width: 32px;
+  .slider-dot[aria-current="true"] {
+    width: 26px;
+    min-width: 26px;
   }
 
   .slider-dot:focus-visible {
@@ -1710,11 +1712,17 @@
   }
 
   .tools-panel .slider-dot::before {
-    background: color-mix(in srgb, var(--cream) 60%, var(--footer));
+    border-color: var(--cream);
+    background: color-mix(in srgb, var(--cream) 25%, var(--footer));
   }
 
   .tools-panel .slider-dot[aria-current="true"]::before {
-    background: var(--accent);
+    background: var(--accent-text);
+    border-color: var(--accent-text);
+  }
+
+  .tools-panel .slider-dot:focus-visible {
+    outline-color: var(--cream);
   }
 
   .tool-card {
