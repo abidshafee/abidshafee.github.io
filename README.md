@@ -4,7 +4,7 @@ The source of my personal portfolio: community development, IT, data and design,
 
 **Live site:** https://abidshafee.github.io/
 
-![Portfolio share card](images/portfolio-share.png)
+![Portfolio share card](images/portfolio-share.webp)
 
 ## About me
 

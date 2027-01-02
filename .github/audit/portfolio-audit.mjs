@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import axeCore from "axe-core";
 import { launch as launchChrome } from "chrome-launcher";
 import lighthouse from "lighthouse";
@@ -37,7 +37,42 @@ function contrastRatio(first, second) {
   return (luminances[0] + 0.05) / (luminances[1] + 0.05);
 }
 
+async function readIconThemeStyles(page) {
+  return page.locator("svg.founder-mark, svg.art-seal").evaluateAll((icons) =>
+    icons.map((icon) => {
+      const style = getComputedStyle(icon);
+      const rect = icon.getBoundingClientRect();
+      return {
+        className: icon.className.baseVal,
+        width: icon.getAttribute("width"),
+        height: icon.getAttribute("height"),
+        box: [rect.width, rect.height],
+        href: icon.querySelector("use").getAttribute("href"),
+        color: style.color,
+        background: style.backgroundColor,
+        logoInk: style.getPropertyValue("--logo-ink").trim(),
+        logoSun: style.getPropertyValue("--logo-sun").trim(),
+        transitionDuration: style.transitionDuration,
+      };
+    }),
+  );
+}
+
+function assertIconThemeStyles(icons, theme, context) {
+  const expectedColor = theme === "dark" ? "rgb(241, 235, 227)" : "rgb(83, 107, 93)";
+  const expectedBackground = theme === "dark" ? "rgb(36, 31, 27)" : "rgb(246, 245, 241)";
+  assert.equal(icons.length, 2, `${context}: both Yusraah icons must be present`);
+  assert.ok(icons.every((icon) =>
+    icon.href === "images/yusraah-icon.svg" &&
+    icon.logoInk === "currentColor" && icon.logoSun === "#d4af37" &&
+    icon.color === expectedColor && icon.background === expectedBackground &&
+    icon.width === String(icon.box[0]) && icon.height === String(icon.box[1]) &&
+    contrastRatio(icon.color, icon.background) >= 3,
+  ), `${context}: icon theme styles, dimensions, or contrast are incorrect: ${JSON.stringify(icons)}`);
+}
+
 const target = process.env.PORTFOLIO_URL || "http://127.0.0.1:8765/";
+const iconSvgSource = readFileSync(resolve(auditDirectory, "..", "..", "images", "yusraah-icon.svg"), "utf8");
 const widths = [360, 390, 768, 1024, 1440];
 const profileUrls = [
   "https://github.com/abidshafee",
@@ -64,6 +99,7 @@ const failedRequests = [];
 const layoutResults = [];
 const toolThemeColors = new Map();
 const autoplayResults = [];
+const iconThemeResults = [];
 
 const browser = await chromium.launch({
   executablePath: browserExecutable,
@@ -93,8 +129,15 @@ try {
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.waitForFunction(() => !document.querySelector("#siteHeader").classList.contains("is-scrolled"));
   await page.locator("#projects .art-seal").scrollIntoViewIfNeeded();
-  await page.waitForFunction(() => Array.from(document.querySelectorAll('img[src="images/yusraah-icon.svg"]'))
-    .every((image) => image.complete && image.naturalWidth > 0));
+  await page.waitForFunction(() => {
+    const icons = Array.from(document.querySelectorAll("svg.founder-mark, svg.art-seal"));
+    return icons.length === 2 && icons.every((icon) => {
+      const use = icon.querySelector("use");
+      return use && use.getBBox().width > 0 && use.getBBox().height > 0;
+    });
+  });
+  assert.match(iconSvgSource, /fill="var\(--logo-ink,#536B5D\)"/, "The SVG main fill must retain its current color fallback");
+  assert.match(iconSvgSource, /fill="var\(--logo-sun,#D4AF37\)"/, "The SVG accent fill must retain its current color fallback");
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
 
   for (const width of widths) {
@@ -222,19 +265,28 @@ try {
         const toolDots = document.querySelector('#toolsSlider .slider-dot:not([aria-current="true"])') ||
           document.querySelector("#toolsSlider .slider-dot");
         const activeToolDot = document.querySelector('#toolsSlider .slider-dot[aria-current="true"]');
-        const brandImages = Array.from(document.querySelectorAll('img[src="images/yusraah-icon.svg"]')).map((image) => {
-          const rect = image.getBoundingClientRect();
+        const brandIcons = Array.from(document.querySelectorAll("svg.founder-mark, svg.art-seal")).map((icon) => {
+          const rect = icon.getBoundingClientRect();
+          const use = icon.querySelector("use");
+          const style = getComputedStyle(icon);
+          const artwork = use.getBBox();
           return {
-            width: image.getAttribute("width"),
-            height: image.getAttribute("height"),
-            naturalWidth: image.naturalWidth,
-            naturalHeight: image.naturalHeight,
-            objectFit: getComputedStyle(image).objectFit,
-            alt: image.getAttribute("alt"),
+            className: icon.className.baseVal,
+            width: icon.getAttribute("width"),
+            height: icon.getAttribute("height"),
+            viewBox: icon.getAttribute("viewBox"),
+            href: use.getAttribute("href"),
+            ariaHidden: icon.getAttribute("aria-hidden"),
+            focusable: icon.getAttribute("focusable"),
+            color: style.color,
+            background: style.backgroundColor,
+            logoInk: style.getPropertyValue("--logo-ink").trim(),
+            logoSun: style.getPropertyValue("--logo-sun").trim(),
             box: [rect.width, rect.height],
+            artworkBox: [artwork.width, artwork.height],
           };
         });
-        const remainingLogoLetters = document.querySelectorAll(".founder-mark:not(img), .art-seal:not(img)").length;
+        const remainingLogoLetters = document.querySelectorAll(".founder-mark:not(svg), .art-seal:not(svg)").length;
         const textTargets = Array.from(document.querySelectorAll(
           ".hero h1, .section-heading h2, .contact-copy h2, .contact-copy p, .contact-lines strong, .journal-body h3, .journal-body p, .tool-card h3, .tool-card p, .footer-inner nav a",
         ));
@@ -244,9 +296,8 @@ try {
           documentWidth: root.scrollWidth,
           clientWidth: root.clientWidth,
           tracks,
-          brandImages,
+          brandIcons,
           remainingLogoLetters,
-          founderMarkBackground: getComputedStyle(document.querySelector(".founder-mark")).backgroundColor,
           contactColumns: getComputedStyle(contact).gridTemplateColumns.split(" ").length,
           statCount: statBoxes.length,
           statBoxes,
@@ -276,15 +327,20 @@ try {
       }, theme);
 
       assert.ok(result.documentWidth <= result.clientWidth, `Page overflow at ${width}px (${theme})`);
-      assert.equal(result.brandImages.length, 2, `Both Yusraah logo stand-ins must use the SVG at ${width}px (${theme})`);
+      assert.equal(result.brandIcons.length, 2, `Both Yusraah icon instances must use the shared SVG at ${width}px (${theme})`);
       assert.equal(result.remainingLogoLetters, 0, `A plain Y logo stand-in remains at ${width}px (${theme})`);
-      assert.ok(result.brandImages.every((image) =>
-        image.naturalWidth > 0 && image.naturalHeight > 0 &&
-        image.width === String(image.box[0]) && image.height === String(image.box[1]) &&
-        image.objectFit === "contain" && image.alt === "" &&
-        Math.abs(image.naturalWidth / image.naturalHeight - 512 / 736) < 0.01,
-      ), `Yusraah SVG must load at its natural aspect ratio with explicit dimensions at ${width}px (${theme}): ${JSON.stringify(result.brandImages)}`);
-      assert.notEqual(result.founderMarkBackground, "rgb(83, 107, 93)", `Hero icon background must not blend into the SVG ink at ${width}px (${theme})`);
+      assert.deepEqual(result.brandIcons.map((icon) => [icon.width, icon.height]), [["40", "44"], ["58", "58"]], `Icon dimensions must remain unchanged at ${width}px (${theme})`);
+      const expectedIconColor = theme === "dark" ? "rgb(241, 235, 227)" : "rgb(83, 107, 93)";
+      const expectedIconBackground = theme === "dark" ? "rgb(36, 31, 27)" : "rgb(246, 245, 241)";
+      assert.ok(result.brandIcons.every((icon) =>
+        icon.width === String(icon.box[0]) && icon.height === String(icon.box[1]) &&
+        icon.viewBox === "0 0 512 736" && icon.href === "images/yusraah-icon.svg" &&
+        icon.ariaHidden === "true" && icon.focusable === "false" &&
+        icon.artworkBox[0] > 0 && icon.artworkBox[1] > 0 &&
+        icon.color === expectedIconColor && icon.background === expectedIconBackground &&
+        icon.logoInk === "currentColor" && icon.logoSun === "#d4af37" &&
+        contrastRatio(icon.color, icon.background) >= 3,
+      ), `Yusraah icons must load with theme-aware fills, contrast, and unchanged dimensions at ${width}px (${theme}): ${JSON.stringify(result.brandIcons)}`);
       assert.equal(result.toolCardColor, result.toolCardHeadingColor, `Tool-card link text should use the card theme at ${width}px (${theme})`);
       assert.notEqual(result.toolCardBackground, result.toolPanelBackground, `Tool cards should be distinct from the dark panel at ${width}px (${theme})`);
       assert.notEqual(result.inactiveToolDotBackground, result.activeToolDotBackground, `Active tool dots should use the accent color at ${width}px (${theme})`);
@@ -387,9 +443,8 @@ try {
         theme,
         documentWidth: result.documentWidth,
         clientWidth: result.clientWidth,
-        brandImages: result.brandImages,
+        brandIcons: result.brandIcons,
         remainingLogoLetters: result.remainingLogoLetters,
-        founderMarkBackground: result.founderMarkBackground,
         footerTextCenterDelta: result.footerTextCenterDelta,
         toolCardColors: {
           background: result.toolCardBackground,
@@ -487,10 +542,60 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+  const themeDocumentTime = await page.evaluate(() => performance.timeOrigin);
   await page.locator("#themeToggle").click();
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark", "Theme toggle did not enable dark mode");
+  assertIconThemeStyles(await readIconThemeStyles(page), "dark", "In-page dark theme toggle");
   await page.locator("#themeToggle").click();
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light", "Theme toggle did not restore light mode");
+  assertIconThemeStyles(await readIconThemeStyles(page), "light", "In-page light theme toggle");
+  assert.equal(await page.evaluate(() => performance.timeOrigin), themeDocumentTime, "Changing themes must not reload the page");
+
+  for (const { savedTheme, systemTheme, toggledTheme } of [
+    { savedTheme: "dark", systemTheme: "light", toggledTheme: "light" },
+    { savedTheme: "light", systemTheme: "dark", toggledTheme: "dark" },
+  ]) {
+    const themePage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    themePage.on("console", (message) => {
+      if (message.type() === "error") consoleErrors.push(message.text());
+    });
+    themePage.on("pageerror", (error) => consoleErrors.push(error.message));
+    themePage.on("requestfailed", (request) => failedRequests.push(request.url()));
+    themePage.on("response", (response) => {
+      if (new URL(response.url()).origin === localOrigin && response.status() >= 400) {
+        failedRequests.push(`${response.status()} ${response.url()}`);
+      }
+    });
+    await themePage.emulateMedia({ colorScheme: systemTheme, reducedMotion: "no-preference" });
+    await themePage.addInitScript((theme) => window.localStorage.setItem("portfolio-theme", theme), savedTheme);
+    await themePage.goto(target, { waitUntil: "domcontentloaded" });
+    await themePage.waitForFunction(() => Array.from(document.querySelectorAll("svg.founder-mark, svg.art-seal"))
+      .every((icon) => {
+        const use = icon.querySelector("use");
+        return use && use.getBBox().width > 0 && use.getBBox().height > 0;
+      }));
+    assert.equal(await themePage.locator("html").getAttribute("data-theme"), savedTheme, "A saved theme must override the OS theme on first load");
+    assert.equal(await themePage.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches), systemTheme === "dark", "The simulated OS theme was not applied");
+    const initialIconStyles = await readIconThemeStyles(themePage);
+    assertIconThemeStyles(initialIconStyles, savedTheme, `First load with saved ${savedTheme} theme and ${systemTheme} OS theme`);
+    assert.ok(initialIconStyles.every((icon) => icon.transitionDuration.includes("0.25s")), "Icons must match the site's 250 ms theme transition");
+    const documentTime = await themePage.evaluate(() => performance.timeOrigin);
+    await themePage.locator("#themeToggle").click();
+    await themePage.waitForFunction((theme) => Array.from(document.querySelectorAll("svg.founder-mark, svg.art-seal"))
+      .every((icon) => {
+        const style = getComputedStyle(icon);
+        return style.color === (theme === "dark" ? "rgb(241, 235, 227)" : "rgb(83, 107, 93)") &&
+          style.backgroundColor === (theme === "dark" ? "rgb(36, 31, 27)" : "rgb(246, 245, 241)");
+      }),
+    toggledTheme);
+    const toggledIconStyles = await readIconThemeStyles(themePage);
+    assertIconThemeStyles(toggledIconStyles, toggledTheme, `Toggle to ${toggledTheme} without reload`);
+    assert.equal(await themePage.evaluate(() => performance.timeOrigin), documentTime, "The saved-theme test toggle must not reload the page");
+    await themePage.emulateMedia({ reducedMotion: "reduce" });
+    assert.ok((await readIconThemeStyles(themePage)).every((icon) => icon.transitionDuration === "0s"), "Icon transitions must be disabled for reduced motion");
+    iconThemeResults.push({ savedTheme, systemTheme, initialIconStyles, toggledTheme, toggledIconStyles, reducedMotion: "none" });
+    await themePage.close();
+  }
 
   const structure = await page.evaluate(({ urls, sections }) => {
     const headerLinks = Array.from(document.querySelectorAll("#primaryNav a")).map((link) => link.getAttribute("href"));
@@ -534,6 +639,8 @@ try {
         title: document.querySelector('meta[property="og:title"]')?.content || "",
         description: document.querySelector('meta[property="og:description"]')?.content || "",
         url: document.querySelector('meta[property="og:url"]')?.content || "",
+        image: document.querySelector('meta[property="og:image"]')?.content || "",
+        imageType: document.querySelector('meta[property="og:image:type"]')?.content || "",
       },
       twitter: {
         title: document.querySelector('meta[name="twitter:title"]')?.content || "",
@@ -609,9 +716,11 @@ try {
   assert.equal(structure.openGraph.title, structure.pageTitle);
   assert.equal(structure.openGraph.description, structure.metaDescription);
   assert.equal(structure.openGraph.url, structure.canonicalLinks[0]);
+  assert.equal(structure.openGraph.image, "https://abidshafee.github.io/images/portfolio-share.webp");
+  assert.equal(structure.openGraph.imageType, "image/webp");
   assert.equal(structure.twitter.title, structure.pageTitle);
   assert.equal(structure.twitter.description, structure.metaDescription);
-  assert.equal(structure.twitter.image, "https://abidshafee.github.io/images/portfolio-share.png");
+  assert.equal(structure.twitter.image, "https://abidshafee.github.io/images/portfolio-share.webp");
   assert.deepEqual(structure.h1s, ["Md. Shafekul Abid Chowdhury"], "The page must have one full-name h1");
   assert.ok(structure.headingLevels.every((level, index, levels) => index === 0 || level <= levels[index - 1] + 1), "Heading levels must not skip");
   assert.ok(structure.images.every((image) => image.alt !== null && image.width && image.height), "Every image needs alt text and explicit dimensions");
@@ -620,7 +729,7 @@ try {
   assert.equal(heroPortrait.fetchPriority, "high", "The hero portrait must load with high priority");
   assert.equal(heroPortrait.loading, "eager", "The hero portrait must not be lazy-loaded");
   assert.ok(structure.images
-    .filter((image) => image !== heroPortrait && image.className !== "founder-mark")
+    .filter((image) => image !== heroPortrait)
     .every((image) => image.loading === "lazy"), "Below-fold images must lazy-load");
   assert.equal(structure.journalCardsLinked, 0, "Unpublished journal cards must not link to article placeholders");
   assert.ok(structure.journalCards.every((card) => card.tag !== "A" && card.links === 0), "Unpublished journal cards must remain non-links");
@@ -656,14 +765,23 @@ try {
     "https://leetcode.com/Shafekul/",
   ]);
   const siteFiles = await page.evaluate(async () => {
-    const [robotsResponse, sitemapResponse] = await Promise.all([
+    const [robotsResponse, sitemapResponse, shareImageResponse] = await Promise.all([
       fetch("robots.txt"),
       fetch("sitemap.xml"),
+      fetch("images/portfolio-share.webp"),
     ]);
     const robots = await robotsResponse.text();
     const sitemapText = await sitemapResponse.text();
     const sitemap = new DOMParser().parseFromString(sitemapText, "application/xml");
     const parseError = sitemap.querySelector("parsererror");
+    const shareImageBitmap = await createImageBitmap(await shareImageResponse.blob());
+    const shareImage = {
+      status: shareImageResponse.status,
+      type: shareImageResponse.headers.get("content-type"),
+      width: shareImageBitmap.width,
+      height: shareImageBitmap.height,
+    };
+    shareImageBitmap.close();
     const icons = await Promise.all(["favicon-48.png", "apple-touch-icon.png"].map((source) =>
       new Promise((resolve, reject) => {
         const image = new Image();
@@ -681,11 +799,13 @@ try {
         location: url.querySelector("loc")?.textContent.trim(),
         lastModified: url.querySelector("lastmod")?.textContent.trim(),
       })),
+      shareImage,
       icons,
       unnamedLinks: Array.from(document.querySelectorAll("a"), (link) =>
         link.getAttribute("aria-label") || link.innerText.trim() || link.querySelector("img")?.alt || "",
       ).filter((label) => !label),
-      decorativeLogoAlt: document.querySelector(".founder-mark")?.getAttribute("alt"),
+      decorativeLogoHidden: document.querySelector(".founder-mark")?.getAttribute("aria-hidden"),
+      decorativeLogoFocusable: document.querySelector(".founder-mark")?.getAttribute("focusable"),
       projectLogoParentHidden: document.querySelector(".art-seal")?.closest(".yusraah-art").getAttribute("aria-hidden"),
       decorativeJournalArt: Array.from(document.querySelectorAll(".journal-art"), (art) => art.getAttribute("aria-hidden")),
     };
@@ -697,12 +817,14 @@ try {
   assert.equal(siteFiles.sitemapStatus, 200);
   assert.equal(siteFiles.sitemapError, "", "Sitemap XML must parse without errors");
   assert.deepEqual(siteFiles.sitemapUrls, [{ location: "https://abidshafee.github.io/", lastModified: "2027-01-02" }]);
+  assert.deepEqual(siteFiles.shareImage, { status: 200, type: "image/webp", width: 1200, height: 630 }, "The share-card WebP must load at the published dimensions");
   assert.deepEqual(siteFiles.icons, [
     { source: "favicon-48.png", width: 48, height: 48 },
     { source: "apple-touch-icon.png", width: 180, height: 180 },
   ]);
   assert.deepEqual(siteFiles.unnamedLinks, [], "Every link must have descriptive accessible text");
-  assert.equal(siteFiles.decorativeLogoAlt, "", "Decorative Yusraah logo image must have empty alt text");
+  assert.equal(siteFiles.decorativeLogoHidden, "true", "The decorative Yusraah icon must be hidden from assistive technology");
+  assert.equal(siteFiles.decorativeLogoFocusable, "false", "The decorative Yusraah icon must not be keyboard focusable");
   assert.equal(siteFiles.projectLogoParentHidden, "true", "The project-card artwork must remain decorative");
   assert.ok(siteFiles.decorativeJournalArt.every((value) => value === "true"), "Journal art should be decorative");
   assert.ok(structure.icons.some((icon) => icon.rel === "icon" && icon.href === "favicon.svg" && icon.type === "image/svg+xml"));
@@ -1496,7 +1618,7 @@ try {
   assert.deepEqual(consoleErrors, [], "Browser console/CSP errors were found");
   assert.deepEqual(failedRequests, [], "Browser requests failed");
 
-  console.log(JSON.stringify({ passed: true, target, layouts: layoutResults, toolBreakpoints, structure, siteFiles, autoplay: autoplayResults, slideMotion: slideMotionResults, internalResponses, toolUrlChecks, swipeStyle, focusResults, chatMotion: chatMotionResults, axeViolations: axeResults, dotTargetSizeExceptions, consoleErrors, failedRequests }, null, 2));
+  console.log(JSON.stringify({ passed: true, target, layouts: layoutResults, toolBreakpoints, structure, siteFiles, iconTheme: iconThemeResults, autoplay: autoplayResults, slideMotion: slideMotionResults, internalResponses, toolUrlChecks, swipeStyle, focusResults, chatMotion: chatMotionResults, axeViolations: axeResults, dotTargetSizeExceptions, consoleErrors, failedRequests }, null, 2));
 } finally {
   await browser.close();
 }
